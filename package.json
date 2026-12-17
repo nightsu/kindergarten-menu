@@ -1,0 +1,22 @@
+{
+  "name": "kabu-menu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter @kabu-menu/server dev",
+    "dev:web": "pnpm --filter @kabu-menu/web dev",
+    "check": "pnpm -r run typecheck && oxlint --deny-warnings packages apps",
+    "test": "pnpm --filter @kabu-menu/shared build && vitest run",
+    "build": "pnpm --filter @kabu-menu/shared build && pnpm --filter @kabu-menu/web build && pnpm --filter @kabu-menu/server build"
+  },
+  "devDependencies": {
+    "oxlint": "^1.12.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "weekStart": "2026-12-14",
+  "weekEnd": "2026-12-18",
+  "headerDateText": "2026年12月14日—12月18日（示例周）",
+  "schoolName": "阳光森林示例幼儿园",
+  "days": [
+    {
+      "date": "2026-12-14",
+      "weekday": 1,
+      "meals": {
+        "breakfast": [
+          { "name": "小米南瓜粥", "allergyAlt": null, "note": "健脾养胃", "truncated": false },
+          { "name": "奶香花卷", "allergyAlt": "白面馒头", "note": null, "truncated": false },
+          { "name": "水煮土鸡蛋", "allergyAlt": "卤鹌鹑蛋", "note": null, "truncated": false }
+        ],
+        "morning_snack": [
+          { "name": "红富士苹果", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "温热纯牛奶", "allergyAlt": "温豆浆", "note": null, "truncated": false }
+        ],
+        "lunch": [
+          { "name": "菠萝咕咾肉", "allergyAlt": "番茄炒肉丝", "note": null, "truncated": false },
+          { "name": "蒜蓉油麦菜", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "紫菜蛋花汤", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "二米饭", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "afternoon_snack": [
+          { "name": "冰糖雪梨银耳羹", "allergyAlt": null, "note": "润肺止咳", "truncated": false },
+          { "name": "全麦小饼干", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "dinner": [
+          { "name": "西红柿鸡蛋打卤面", "allergyAlt": "肉末青菜面", "note": null, "truncated": false },
+          { "name": "清炒西兰花", "allergyAlt": null, "note": null, "truncated": false }
+        ]
+      }
+    },
+    {
+      "date": "2026-12-15",
+      "weekday": 2,
+      "meals": {
+        "breakfast": [
+          { "name": "黑米红豆粥", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "牛肉萝卜小包子", "allergyAlt": "猪肉白菜包", "note": null, "truncated": false }
+        ],
+        "morning_snack": [
+          { "name": "蜜橘", "allergyAlt": null, "note": "富含维C", "truncated": false },
+          { "name": "原味酸奶", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "lunch": [
+          { "name": "板栗烧鸡块", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "胡萝卜炒木耳", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "冬瓜丸子汤", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "胚芽米饭", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "afternoon_snack": [
+          { "name": "红枣山药糕", "allergyAlt": null, "note": "益气补中", "truncated": true },
+          { "name": "罗汉果茶", "allergyAlt": null, "note": "清热利咽", "truncated": false }
+        ],
+        "dinner": [
+          { "name": "鲜虾豆腐煲", "allergyAlt": "香菇鸡丁豆腐煲", "note": null, "truncated": false },
+          { "name": "蒜蓉小白菜", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "软米饭", "allergyAlt": null, "note": null, "truncated": false }
+        ]
+      }
+    },
+    {
+      "date": "2026-12-16",
+      "weekday": 3,
+      "meals": {
+        "breakfast": [
+          { "name": "燕麦牛奶粥", "allergyAlt": "白米粥", "note": null, "truncated": false },
+          { "name": "葱花鸡蛋饼", "allergyAlt": "原味发糕", "note": null, "truncated": false }
+        ],
+        "morning_snack": [
+          { "name": "香蕉", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "lunch": [
+          { "name": "土豆炖牛腩", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "清炒荷兰豆", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "玉米排骨汤", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "糙米饭", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "afternoon_snack": [
+          { "name": "南瓜红豆吐司", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "金银花露", "allergyAlt": null, "note": "抗流感", "truncated": false }
+        ],
+        "dinner": [
+          { "name": "三鲜水饺", "allergyAlt": "猪肉玉米水饺", "note": null, "truncated": false },
+          { "name": "原味饺子汤", "allergyAlt": null, "note": null, "truncated": false }
+        ]
+      }
+    },
+    {
+      "date": "2026-12-17",
+      "weekday": 4,
+      "meals": {
+        "breakfast": [
+          { "name": "皮蛋瘦肉粥", "allergyAlt": "青菜瘦肉粥", "note": null, "truncated": false },
+          { "name": "紫薯馒头", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "morning_snack": [
+          { "name": "库尔勒香梨", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "温牛奶", "allergyAlt": "燕麦奶", "note": null, "truncated": false }
+        ],
+        "lunch": [
+          { "name": "清蒸鲈鱼", "allergyAlt": "照烧鸡腿肉", "note": "富含DHA", "truncated": false },
+          { "name": "番茄炒蛋", "allergyAlt": "番茄炒豆腐", "note": null, "truncated": false },
+          { "name": "菠菜猪肝汤", "allergyAlt": null, "note": "补铁明目", "truncated": false },
+          { "name": "软米饭", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "afternoon_snack": [
+          { "name": "凤梨芝士小餐包", "allergyAlt": "原味奶香餐包", "note": null, "truncated": false },
+          { "name": "苹果红枣水", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "dinner": [
+          { "name": "茄汁肉丸意面", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "白灼芥蓝", "allergyAlt": null, "note": null, "truncated": false }
+        ]
+      }
+    },
+    {
+      "date": "2026-12-18",
+      "weekday": 5,
+      "meals": {
+        "breakfast": [
+          { "name": "绿豆百合粥", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "芝麻糖三角", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "morning_snack": [
+          { "name": "圣女果", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "核桃露", "allergyAlt": "温开水", "note": null, "truncated": false }
+        ],
+        "lunch": [
+          { "name": "红烧狮子头", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "香菇油菜", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "菌菇鸡汤", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "杂粮饭", "allergyAlt": null, "note": null, "truncated": false }
+        ],
+        "afternoon_snack": [
+          { "name": "手工红豆沙包", "allergyAlt": null, "note": null, "truncated": false },
+          { "name": "陈皮山楂水", "allergyAlt": null, "note": "消食健胃", "truncated": false }
+        ],
+        "dinner": null
+      }
+    }
+  ]
+}

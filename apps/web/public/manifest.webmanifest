@@ -1,0 +1,22 @@
+{
+  "name": "宝宝每日食谱",
+  "short_name": "宝宝食谱",
+  "description": "幼儿园每周食谱移动查看端，支持放学自动预告明日菜单与忌口提醒。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafaf6",
+  "theme_color": "#fafaf6",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

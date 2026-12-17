@@ -6,7 +6,7 @@ Open-source mobile H5/PWA for viewing structured weekly kindergarten menus parse
 
 - `packages/shared`: Pure TypeScript domain schemas (Zod), `Asia/Shanghai` target-date resolution (`resolveTargetView`), and `DislikeRadar` matching. Zero I/O, highest testing seam.
 - `apps/server`: Hono + `@hono/node-server` + `node:sqlite` + Vercel AI SDK (`deepseek-flash` primary, `kimi-k3` fallback) + Bark & WxPusher push scheduler.
-- `apps/web`: Vite+ (`vite-plus`) + React + Tailwind CSS mobile-first read-only H5/PWA + lazy-loaded `/admin` console.
+- `apps/web`: Vite + React + Tailwind CSS + Oxlint mobile-first read-only H5/PWA + lazy-loaded `/admin` console.
 - `deploy/`: Ubuntu 24.04 `systemd` + `nginx` + `certbot` configs (`kabu-menu.ethan-snacks.top`), Docker Compose, and `VACUUM INTO` backup scripts.
 
 ## Commands

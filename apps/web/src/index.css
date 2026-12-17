@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  background-color: #fafaf6;
+  color: #222823;
+  --accent: #ae4613;
+  --orange: #ff842e;
+  --paper: #fafaf6;
+  --ink: #222823;
+  --muted: #5d655e;
+  --line: #dcdfd8;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: #fafaf6;
+  color: #222823;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Pixel orange emblem inspired by ethan-snacks */
+.kabu-orange {
+  width: 24px;
+  height: 28px;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.kabu-orange::before,
+.kabu-orange::after {
+  content: "";
+  position: absolute;
+  width: 3px;
+  height: 3px;
+}
+
+.kabu-orange::before {
+  left: 3px;
+  top: 9px;
+  background: #ff842e;
+  width: 18px;
+  height: 15px;
+  box-shadow: inset 0 -3px #ef6624;
+}
+
+.kabu-orange::after {
+  top: 0;
+  left: 15px;
+  background: #63925b;
+  box-shadow:
+    3px 0 #63925b,
+    -3px 3px #49744c,
+    0 3px #49744c,
+    -9px 6px #ff842e,
+    -6px 6px #ff842e,
+    -3px 6px #ff842e,
+    0 6px #ff842e,
+    -15px 12px #ff842e,
+    -15px 15px #ff842e,
+    -15px 18px #ff842e,
+    6px 12px #ff842e,
+    6px 15px #ff842e,
+    6px 18px #ef6624,
+    -9px 12px #ffda82,
+    -9px 24px #ef6624,
+    -6px 24px #ef6624,
+    -3px 24px #ef6624,
+    0 24px #ef6624;
+}
