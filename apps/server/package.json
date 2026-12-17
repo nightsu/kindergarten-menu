@@ -10,8 +10,8 @@
     }
   },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "ai:check": "pnpm --filter @kabu-menu/shared build && node --experimental-strip-types src/ai/smoke-check.ts",
+    "dev": "tsx watch --tsconfig tsconfig.json src/index.ts",
+    "ai:check": "pnpm --filter @kabu-menu/shared build && tsx src/ai/smoke-check.ts",
     "backup": "node dist/backup-cli.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
