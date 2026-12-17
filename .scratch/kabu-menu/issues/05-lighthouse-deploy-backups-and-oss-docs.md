@@ -1,0 +1,12 @@
+# 05: Tencent Cloud Lighthouse Production Deployment Suite, Hot Backups & Open-Source Polish
+
+**What to build:** Complete the production deployment, operational safety, CI verification, and open-source documentation suite tailored for Ubuntu 24.04 LTS on Tencent Cloud Lighthouse (`https://kabu-menu.ethan-snacks.top`) alongside standard Docker Compose deployment for open-source users.
+
+**Blocked by:** 03: AI Multimodal Menu Image Parsing, Persisted Drafts & iOS Shortcut Token, 04: Dual-Channel 18:00 Menu Push Engine (Bark + WxPusher)
+
+**Status:** ready-for-agent
+
+- [ ] Native Lighthouse deployment artifacts under `deploy/` match the `ethan-snacks.top` server stack: `deploy/systemd/kabu-menu.service` (hardened systemd unit loading `/opt/kabu-menu/.env`), `deploy/nginx/kabu-menu.ethan-snacks.top.conf` (HTTP→HTTPS redirect, HTTP/2, TLS 1.2/1.3, Certbot paths, `client_max_body_size 12m`, `proxy_read_timeout 90s` scoped to parse endpoint, `immutable` cache on `/assets/` & content-addressed images, `no-cache` on `index.html` & `/api/public/`, and Nginx `limit_req_zone` defense-in-depth), and step-by-step `deploy/DEPLOY.md` (covering DNS, Certbot, MIIT ICP/PSB footer env vars, and IP/filing caveats).
+- [ ] Container & offline delivery artifacts: `.dockerignore` (excluding `.env*`, `data/`, `backups/`, `fixtures/local/`, `.git`, `node_modules`), multi-stage `Dockerfile` (`node:22-alpine` non-root runner with `/api/health` SQLite write-probe `HEALTHCHECK`), `docker-compose.yml` (`127.0.0.1:3000:3000` loopback binding, `512m` memory cap, `TZ=Asia/Shanghai`), and `deploy/scripts/push-ssh.sh` (`docker save | gzip | ssh ...` registry-free mainland deployment fallback).
+- [ ] Zero-dependency online backup script (`deploy/scripts/backup.sh` + Node helper using `node:sqlite` `VACUUM INTO`) safely snapshots live WAL `menu.db` plus `data/uploads/` to an external directory with `umask 077` and retention pruning, verified by an automated test.
+- [ ] Open-source readiness: `.env.example` documenting all variables with safe placeholders, `LICENSE` (MIT), `SECURITY.md`, `.github/workflows/ci.yml` (`pnpm check`, `TZ=America/New_York pnpm test`, `pnpm build`, and a hygiene check asserting no real PII / `.env` / `data/` files are tracked), and a comprehensive `README.md` (architecture, quickstart, DeepSeek/Kimi setup, Bark & WxPusher QR setup, iOS Shortcut guide, WeChat Add-to-Home-Screen guide, and Lighthouse deployment).
