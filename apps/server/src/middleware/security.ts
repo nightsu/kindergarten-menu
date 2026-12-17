@@ -8,6 +8,7 @@ export interface SecurityConfig {
   adminPassword: string;
   sessionSecret: string;
   familyPasscode: string | null;
+  shortcutDraftToken: string | null;
   trustProxy: boolean;
 }
 
@@ -49,6 +50,7 @@ export function resolveSecurityConfig(env: ServerEnv): SecurityConfig {
     adminPassword: rawAdminPassword || DEV_FALLBACK_ADMIN_PASSWORD,
     sessionSecret: rawSessionSecret || DEV_FALLBACK_SESSION_SECRET,
     familyPasscode: readTrimmedEnv(env, 'FAMILY_PASSCODE'),
+    shortcutDraftToken: readTrimmedEnv(env, 'SHORTCUT_DRAFT_TOKEN'),
     trustProxy: env['TRUST_PROXY'] === 'true',
   };
 }

@@ -1,13 +1,23 @@
 import {
   AdminBootstrapResponseSchema,
+  AdminDraftsListResponseSchema,
   AdminSessionResponseSchema,
+  AdminWeekPublishResponseSchema,
   AdminWeekResponseSchema,
+  MenuDraftResponseSchema,
   PublicSettingsSchema,
+  PushDispatchResponseSchema,
+  PushSettingsSchema,
   type AdminBootstrapResponse,
+  type AdminDraftsListResponse,
   type AdminSessionResponse,
+  type AdminWeekPublishResponse,
   type AdminWeekResponse,
+  type MenuDraftResponse,
   type MenuWeek,
   type PublicSettings,
+  type PushDispatchResponse,
+  type PushSettings,
 } from '@kabu-menu/shared';
 
 export class AdminApiError extends Error {
@@ -105,7 +115,11 @@ export async function fetchAdminBootstrap(): Promise<AdminBootstrapResponse> {
 
 export async function saveAdminWeek(
   week: MenuWeek,
-): Promise<AdminWeekResponse> {
+  options?: { pushImmediately?: boolean },
+): Promise<AdminWeekPublishResponse> {
+  const payload = options?.pushImmediately
+    ? { ...week, pushImmediately: true }
+    : week;
   const res = await fetch(
     `/api/admin/weeks/${encodeURIComponent(week.weekStart)}`,
     {
@@ -115,13 +129,13 @@ export async function saveAdminWeek(
         'Content-Type': 'application/json',
         'X-Admin-Request': '1',
       },
-      body: JSON.stringify(week),
+      body: JSON.stringify(payload),
     },
   );
   if (!res.ok) {
     throw await parseError(res, '保存食谱失败');
   }
-  return AdminWeekResponseSchema.parse(await res.json());
+  return AdminWeekPublishResponseSchema.parse(await res.json());
 }
 
 export async function rollbackAdminWeek(
@@ -160,4 +174,119 @@ export async function saveAdminSettings(
   }
   const data = (await res.json()) as { settings: unknown };
   return PublicSettingsSchema.parse(data.settings);
+}
+
+export async function fetchAdminDrafts(): Promise<AdminDraftsListResponse> {
+  const res = await fetch('/api/admin/drafts', {
+    credentials: 'same-origin',
+  });
+  if (!res.ok) {
+    throw await parseError(res, '加载 AI 草稿列表失败');
+  }
+  return AdminDraftsListResponseSchema.parse(await res.json());
+}
+
+export async function parseMenuImageToDraft(params: {
+  blob: Blob;
+  filename: string;
+  weekStart: string;
+}): Promise<{
+  draft: MenuDraftResponse;
+  dailyQuota: AdminDraftsListResponse['dailyQuota'];
+}> {
+  const form = new FormData();
+  form.append('file', params.blob, params.filename);
+  form.append('weekStart', params.weekStart);
+
+  const res = await fetch('/api/admin/drafts/parse', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'X-Admin-Request': '1',
+    },
+    body: form,
+  });
+  if (!res.ok) {
+    throw await parseError(res, 'AI 识别食谱图失败');
+  }
+  const raw = (await res.json()) as {
+    draft: unknown;
+    dailyQuota: AdminDraftsListResponse['dailyQuota'];
+  };
+  return {
+    draft: MenuDraftResponseSchema.parse(raw.draft),
+    dailyQuota: raw.dailyQuota,
+  };
+}
+
+export async function deleteAdminDraft(draftId: string): Promise<void> {
+  const res = await fetch(`/api/admin/drafts/${encodeURIComponent(draftId)}`, {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: {
+      'X-Admin-Request': '1',
+    },
+  });
+  if (!res.ok) {
+    throw await parseError(res, '删除草稿失败');
+  }
+}
+
+export async function saveAdminPushSettings(
+  pushSettings: PushSettings,
+): Promise<PushSettings> {
+  const res = await fetch('/api/admin/push-settings', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Request': '1',
+    },
+    body: JSON.stringify(pushSettings),
+  });
+  if (!res.ok) {
+    throw await parseError(res, '保存推送设置失败');
+  }
+  const data = (await res.json()) as { pushSettings: unknown };
+  return PushSettingsSchema.parse(data.pushSettings);
+}
+
+export async function sendAdminTestPush(): Promise<PushDispatchResponse> {
+  const res = await fetch('/api/admin/push/test', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'X-Admin-Request': '1',
+    },
+  });
+  if (!res.ok) {
+    throw await parseError(res, '发送测试推送失败');
+  }
+  return PushDispatchResponseSchema.parse(await res.json());
+}
+
+export async function publishAdminDraft(
+  draftId: string,
+  week: MenuWeek,
+  options?: { pushImmediately?: boolean },
+): Promise<AdminWeekPublishResponse> {
+  const payload = options?.pushImmediately
+    ? { ...week, pushImmediately: true }
+    : week;
+  const res = await fetch(
+    `/api/admin/drafts/${encodeURIComponent(draftId)}/publish`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Admin-Request': '1',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!res.ok) {
+    throw await parseError(res, '发布草稿失败');
+  }
+  return AdminWeekPublishResponseSchema.parse(await res.json());
 }

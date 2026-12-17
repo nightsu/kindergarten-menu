@@ -216,13 +216,149 @@ export type AdminWeeksListResponse = z.infer<
   typeof AdminWeeksListResponseSchema
 >;
 
+export const PUSH_CHANNELS = ['bark', 'wxpusher'] as const;
+export const PushChannelSchema = z.enum(PUSH_CHANNELS);
+export type PushChannel = z.infer<typeof PushChannelSchema>;
+
+export const PUSH_TRIGGER_TYPES = [
+  'daily_preview',
+  'missing_upload_reminder',
+  'manual_test',
+  'publish_immediate',
+] as const;
+export const PushTriggerTypeSchema = z.enum(PUSH_TRIGGER_TYPES);
+export type PushTriggerType = z.infer<typeof PushTriggerTypeSchema>;
+
+const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const PushSettingsSchema = z.object({
+  dailyPushEnabled: z.boolean().default(true),
+  dailyPushTime: z
+    .string()
+    .regex(HH_MM_RE, '推送时间必须是 24 小时制 HH:mm 格式')
+    .default('18:00'),
+  barkEnabled: z.boolean().default(true),
+  wxpusherEnabled: z.boolean().default(true),
+  sundayReminderEnabled: z.boolean().default(true),
+  sundayReminderTime: z
+    .string()
+    .regex(HH_MM_RE, '提醒时间必须是 24 小时制 HH:mm 格式')
+    .default('20:00'),
+  includeFamilyPassInLinks: z.boolean().default(true),
+});
+export type PushSettings = z.infer<typeof PushSettingsSchema>;
+
+export const BarkChannelStatusSchema = z.object({
+  configured: z.boolean(),
+  deviceCount: z.number().int().min(0),
+  maskedKeys: z.array(z.string()),
+  serverUrl: z.string(),
+  adminReminderReady: z.boolean(),
+  maskedAdminKeys: z.array(z.string()),
+});
+export type BarkChannelStatus = z.infer<typeof BarkChannelStatusSchema>;
+
+export const WxPusherChannelStatusSchema = z.object({
+  configured: z.boolean(),
+  maskedAppToken: z.string().nullable(),
+  topicIds: z.array(z.number().int().positive()),
+});
+export type WxPusherChannelStatus = z.infer<
+  typeof WxPusherChannelStatusSchema
+>;
+
+export const PushChannelStatusSchema = z.object({
+  bark: BarkChannelStatusSchema,
+  wxpusher: WxPusherChannelStatusSchema,
+  publicBaseUrl: z.string().nullable(),
+});
+export type PushChannelStatus = z.infer<typeof PushChannelStatusSchema>;
+
+export const PushDeliveryLogEntrySchema = z.object({
+  id: z.number().int().positive(),
+  targetDate: CalendarDateSchema,
+  channel: PushChannelSchema,
+  triggerType: PushTriggerTypeSchema,
+  status: z.enum(['sent', 'failed']),
+  detail: z.string().nullable(),
+  sentAt: z.string(),
+});
+export type PushDeliveryLogEntry = z.infer<typeof PushDeliveryLogEntrySchema>;
+
+export const PushChannelDeliveryResultSchema = z.object({
+  channel: PushChannelSchema,
+  ok: z.boolean(),
+  skipped: z.boolean(),
+  detail: z.string(),
+});
+export type PushChannelDeliveryResult = z.infer<
+  typeof PushChannelDeliveryResultSchema
+>;
+
+export const PushDispatchResponseSchema = z.object({
+  targetDate: CalendarDateSchema.nullable(),
+  results: z.array(PushChannelDeliveryResultSchema),
+});
+export type PushDispatchResponse = z.infer<typeof PushDispatchResponseSchema>;
+
+export const AdminWeekPublishResponseSchema = AdminWeekResponseSchema.extend({
+  pushDispatch: PushDispatchResponseSchema.nullable().optional(),
+});
+export type AdminWeekPublishResponse = z.infer<
+  typeof AdminWeekPublishResponseSchema
+>;
+
 export const AdminBootstrapResponseSchema = z.object({
   serverTime: z.number().int(),
   settings: PublicSettingsSchema,
+  pushSettings: PushSettingsSchema,
+  pushChannelStatus: PushChannelStatusSchema,
+  recentPushLogs: z.array(PushDeliveryLogEntrySchema),
   familyPassEnabled: z.boolean(),
   familyShareUrl: z.string().nullable(),
   weeks: z.array(AdminWeekResponseSchema),
 });
 export type AdminBootstrapResponse = z.infer<
   typeof AdminBootstrapResponseSchema
+>;
+
+export const DraftWarningTypeSchema = z.enum([
+  'date_mismatch',
+  'truncated_text',
+  'duplicate_dish',
+]);
+export type DraftWarningType = z.infer<typeof DraftWarningTypeSchema>;
+
+export const DraftWarningSchema = z.object({
+  type: DraftWarningTypeSchema,
+  message: z.string().min(1),
+  date: CalendarDateSchema.optional(),
+  slot: MealSlotSchema.optional(),
+  dishName: z.string().optional(),
+  slots: z.array(MealSlotSchema).optional(),
+});
+export type DraftWarning = z.infer<typeof DraftWarningSchema>;
+
+export const MenuDraftResponseSchema = z.object({
+  id: z.string().min(1),
+  targetWeekStart: CalendarDateSchema,
+  week: MenuWeekSchema,
+  warnings: z.array(DraftWarningSchema),
+  imageUrl: z.string().nullable(),
+  modelUsed: z.string().min(1),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+export type MenuDraftResponse = z.infer<typeof MenuDraftResponseSchema>;
+
+export const AdminDraftsListResponseSchema = z.object({
+  drafts: z.array(MenuDraftResponseSchema),
+  dailyQuota: z.object({
+    date: CalendarDateSchema,
+    used: z.number().int().min(0),
+    limit: z.number().int().min(1),
+  }),
+});
+export type AdminDraftsListResponse = z.infer<
+  typeof AdminDraftsListResponseSchema
 >;

@@ -2,23 +2,50 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   getLogicalAdminTargetMonday,
   type AdminBootstrapResponse,
+  type AdminDraftsListResponse,
+  type MenuDraftResponse,
   type MenuWeek,
   type PublicSettings,
+  type PushDispatchResponse,
+  type PushSettings,
 } from '@kabu-menu/shared';
+import { AdminDraftsPanel } from '../components/AdminDraftsPanel.js';
+import { AdminPushPanel } from '../components/AdminPushPanel.js';
 import { AdminSettingsPanel } from '../components/AdminSettingsPanel.js';
 import { AdminWeekEditor } from '../components/AdminWeekEditor.js';
 import {
   AdminApiError,
+  deleteAdminDraft,
   fetchAdminBootstrap,
+  fetchAdminDrafts,
   fetchAdminSession,
   loginAdmin,
   logoutAdmin,
+  parseMenuImageToDraft,
+  publishAdminDraft,
   rollbackAdminWeek,
+  saveAdminPushSettings,
   saveAdminSettings,
   saveAdminWeek,
+  sendAdminTestPush,
 } from '../lib/admin-api.js';
 
-type AdminTab = 'weeks' | 'settings';
+type AdminTab = 'drafts' | 'weeks' | 'push' | 'settings';
+
+function formatPushDispatchSummary(
+  dispatch: PushDispatchResponse | null | undefined,
+): string {
+  if (!dispatch) {
+    return '';
+  }
+  const summary = dispatch.results
+    .map(
+      (r) =>
+        `${r.channel === 'bark' ? 'Bark' : 'WxPusher'}:${r.ok ? '成功' : r.skipped ? '跳过' : '失败'}`,
+    )
+    .join(' / ');
+  return ` · 立即推送：${summary}`;
+}
 
 export default function AdminPage() {
   const [checking, setChecking] = useState(true);
@@ -26,13 +53,25 @@ export default function AdminPage() {
   const [bootstrap, setBootstrap] = useState<AdminBootstrapResponse | null>(
     null,
   );
-  const [activeTab, setActiveTab] = useState<AdminTab>('weeks');
+  const [draftsData, setDraftsData] = useState<AdminDraftsListResponse | null>(
+    null,
+  );
+  const [activeTab, setActiveTab] = useState<AdminTab>('drafts');
   const [password, setPassword] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [uploadingDraft, setUploadingDraft] = useState(false);
+  const [publishingDraftId, setPublishingDraftId] = useState<string | null>(
+    null,
+  );
+  const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
   const [savingWeek, setSavingWeek] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [savingPush, setSavingPush] = useState(false);
+  const [sendingTestPush, setSendingTestPush] = useState(false);
+  const [lastTestResult, setLastTestResult] =
+    useState<PushDispatchResponse | null>(null);
   const [notice, setNotice] = useState<{
     type: 'ok' | 'error';
     text: string;
@@ -40,8 +79,14 @@ export default function AdminPage() {
   const [editorVersion, setEditorVersion] = useState(0);
 
   const loadBootstrap = useCallback(async () => {
-    const data = await fetchAdminBootstrap();
+    const [data, drafts] = await Promise.all([
+      fetchAdminBootstrap(),
+      fetchAdminDrafts().catch(() => null),
+    ]);
     setBootstrap(data);
+    if (drafts) {
+      setDraftsData(drafts);
+    }
     document.title = `管理后台 · ${data.settings.siteTitle}`;
   }, []);
 
@@ -105,18 +150,104 @@ export default function AdminPage() {
     await logoutAdmin(false);
     setAuthenticated(false);
     setBootstrap(null);
+    setDraftsData(null);
     setNotice(null);
   };
 
-  const handleSaveWeek = async (week: MenuWeek) => {
+  const handleUploadAndParse = async (params: {
+    blob: Blob;
+    filename: string;
+    weekStart: string;
+  }): Promise<MenuDraftResponse | null> => {
+    setUploadingDraft(true);
+    setNotice(null);
+    try {
+      const result = await parseMenuImageToDraft(params);
+      const latestDrafts = await fetchAdminDrafts();
+      setDraftsData(latestDrafts);
+      setNotice({
+        type: 'ok',
+        text: `AI 识别完成（${result.draft.modelUsed}），请核对下方草稿后发布`,
+      });
+      return result.draft;
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return null;
+      }
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'AI 识别失败',
+      });
+      return null;
+    } finally {
+      setUploadingDraft(false);
+    }
+  };
+
+  const handlePublishDraft = async (
+    draftId: string,
+    week: MenuWeek,
+    options: { pushImmediately: boolean },
+  ) => {
+    setPublishingDraftId(draftId);
+    setNotice(null);
+    try {
+      const saved = await publishAdminDraft(draftId, week, options);
+      await loadBootstrap();
+      setEditorVersion((v) => v + 1);
+      setNotice({
+        type: 'ok',
+        text: `草稿已核对并发布为 ${saved.week.weekStart} 周食谱（v${saved.revision}）${formatPushDispatchSummary(saved.pushDispatch)}`,
+      });
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : '发布草稿失败',
+      });
+    } finally {
+      setPublishingDraftId(null);
+    }
+  };
+
+  const handleDeleteDraft = async (draftId: string) => {
+    setDeletingDraftId(draftId);
+    setNotice(null);
+    try {
+      await deleteAdminDraft(draftId);
+      const latestDrafts = await fetchAdminDrafts();
+      setDraftsData(latestDrafts);
+      setNotice({ type: 'ok', text: '草稿已丢弃' });
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : '删除草稿失败',
+      });
+    } finally {
+      setDeletingDraftId(null);
+    }
+  };
+
+  const handleSaveWeek = async (
+    week: MenuWeek,
+    options: { pushImmediately: boolean },
+  ) => {
     setSavingWeek(true);
     setNotice(null);
     try {
-      const saved = await saveAdminWeek(week);
+      const saved = await saveAdminWeek(week, options);
       await loadBootstrap();
       setNotice({
         type: 'ok',
-        text: `已保存并发布 ${saved.week.weekStart} 周食谱（v${saved.revision}）`,
+        text: `已保存并发布 ${saved.week.weekStart} 周食谱（v${saved.revision}）${formatPushDispatchSummary(saved.pushDispatch)}`,
       });
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
@@ -154,6 +285,49 @@ export default function AdminPage() {
       });
     } finally {
       setRollingBack(false);
+    }
+  };
+
+  const handleSavePushSettings = async (pushSettings: PushSettings) => {
+    setSavingPush(true);
+    setNotice(null);
+    try {
+      await saveAdminPushSettings(pushSettings);
+      await loadBootstrap();
+      setNotice({ type: 'ok', text: '推送设置已保存并生效' });
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : '保存推送设置失败',
+      });
+    } finally {
+      setSavingPush(false);
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    setSendingTestPush(true);
+    setNotice(null);
+    try {
+      const dispatch = await sendAdminTestPush();
+      setLastTestResult(dispatch);
+      await loadBootstrap();
+      setNotice({ type: 'ok', text: '测试推送已触发，请查看下方通道反馈' });
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : '发送测试推送失败',
+      });
+    } finally {
+      setSendingTestPush(false);
     }
   };
 
@@ -260,7 +434,7 @@ export default function AdminPage() {
               食谱管理后台 · {bootstrap.settings.siteTitle}
             </h1>
             <p className="text-[12px] text-muted">
-              手动录入 / 版本回滚 / 站点与家庭口令设置
+              AI 识图草稿箱 / 手动录入与版本回滚 / 站点与家庭口令设置
             </p>
           </div>
         </div>
@@ -282,7 +456,21 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <nav className="mb-4 flex gap-2">
+      <nav className="mb-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setActiveTab('drafts')}
+          className={`rounded-xl px-4 py-2 text-[14px] font-semibold ${
+            activeTab === 'drafts'
+              ? 'bg-accent text-white'
+              : 'border border-line bg-card text-ink'
+          }`}
+        >
+          📸 AI 识图草稿箱
+          {draftsData && draftsData.drafts.length > 0
+            ? ` (${draftsData.drafts.length})`
+            : ''}
+        </button>
         <button
           type="button"
           onClick={() => setActiveTab('weeks')}
@@ -292,7 +480,18 @@ export default function AdminPage() {
               : 'border border-line bg-card text-ink'
           }`}
         >
-          周食谱管理
+          📅 周食谱管理
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('push')}
+          className={`rounded-xl px-4 py-2 text-[14px] font-semibold ${
+            activeTab === 'push'
+              ? 'bg-accent text-white'
+              : 'border border-line bg-card text-ink'
+          }`}
+        >
+          🔔 推送通知
         </button>
         <button
           type="button"
@@ -303,7 +502,7 @@ export default function AdminPage() {
               : 'border border-line bg-card text-ink'
           }`}
         >
-          站点与分享设置
+          ⚙️ 站点与分享设置
         </button>
       </nav>
 
@@ -319,7 +518,20 @@ export default function AdminPage() {
         </div>
       ) : null}
 
-      {activeTab === 'weeks' ? (
+      {activeTab === 'drafts' ? (
+        <AdminDraftsPanel
+          initialMonday={initialMonday}
+          drafts={draftsData?.drafts ?? []}
+          dailyQuota={draftsData?.dailyQuota ?? null}
+          publishedWeeks={bootstrap.weeks}
+          uploading={uploadingDraft}
+          publishingDraftId={publishingDraftId}
+          deletingDraftId={deletingDraftId}
+          onUploadAndParse={handleUploadAndParse}
+          onPublishDraft={handlePublishDraft}
+          onDeleteDraft={handleDeleteDraft}
+        />
+      ) : activeTab === 'weeks' ? (
         <AdminWeekEditor
           key={editorVersion}
           initialMonday={initialMonday}
@@ -328,6 +540,18 @@ export default function AdminPage() {
           rollingBack={rollingBack}
           onSave={handleSaveWeek}
           onRollback={handleRollbackWeek}
+        />
+      ) : activeTab === 'push' ? (
+        <AdminPushPanel
+          pushSettings={bootstrap.pushSettings}
+          channelStatus={bootstrap.pushChannelStatus}
+          recentLogs={bootstrap.recentPushLogs}
+          familyPassEnabled={bootstrap.familyPassEnabled}
+          saving={savingPush}
+          testing={sendingTestPush}
+          lastTestResult={lastTestResult}
+          onSave={handleSavePushSettings}
+          onSendTest={handleSendTestPush}
         />
       ) : (
         <AdminSettingsPanel

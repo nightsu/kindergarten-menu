@@ -5,6 +5,7 @@ import {
   MenuDaySchema,
   MenuWeekSchema,
   PublicSettingsSchema,
+  PushSettingsSchema,
 } from '../src/schema.js';
 
 function makeValidDay(date: string, weekday: number) {
@@ -185,5 +186,38 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     expect(
       getLogicalAdminTargetMonday(Date.parse('2026-12-20T12:00:00+08:00')),
     ).toBe('2026-12-21');
+  });
+
+  it('validates PushSettingsSchema HH:mm 24-hour times and defaults', () => {
+    const valid = PushSettingsSchema.parse({
+      dailyPushEnabled: true,
+      dailyPushTime: '18:00',
+      barkEnabled: true,
+      wxpusherEnabled: false,
+      sundayReminderEnabled: true,
+      sundayReminderTime: '20:00',
+      includeFamilyPassInLinks: true,
+    });
+    expect(valid.dailyPushTime).toBe('18:00');
+    expect(valid.sundayReminderTime).toBe('20:00');
+
+    expect(
+      PushSettingsSchema.safeParse({
+        ...valid,
+        dailyPushTime: '00:00',
+        sundayReminderTime: '23:59',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      PushSettingsSchema.safeParse({ ...valid, dailyPushTime: '25:00' }).success,
+    ).toBe(false);
+    expect(
+      PushSettingsSchema.safeParse({ ...valid, dailyPushTime: '8:00' }).success,
+    ).toBe(false);
+    expect(
+      PushSettingsSchema.safeParse({ ...valid, sundayReminderTime: '20:60' })
+        .success,
+    ).toBe(false);
   });
 });

@@ -13,6 +13,7 @@ const webDistDir =
 
 const { app, close } = createApp({
   webDistDir,
+  enableScheduler: true,
 });
 
 const server = serve(

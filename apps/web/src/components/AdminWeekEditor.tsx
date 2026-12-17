@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
@@ -16,11 +16,18 @@ import { formatShortMonthDay, formatWeekdayCn } from '../lib/url.js';
 
 interface WeekEditorProps {
   initialMonday: string;
+  initialWeek?: MenuWeek;
   publishedWeeks: AdminWeekResponse[];
   saving: boolean;
   rollingBack: boolean;
-  onSave: (week: MenuWeek) => Promise<void>;
-  onRollback: (weekStart: string) => Promise<void>;
+  submitLabel?: string;
+  hideWeekSwitcher?: boolean;
+  onDraftChange?: (week: MenuWeek) => void;
+  onSave: (
+    week: MenuWeek,
+    options: { pushImmediately: boolean },
+  ) => Promise<void>;
+  onRollback?: (weekStart: string) => Promise<void>;
 }
 
 function createEmptyMeals(): MealsRecord {
@@ -129,9 +136,13 @@ function cloneWeek(week: MenuWeek): MenuWeek {
 
 export function AdminWeekEditor({
   initialMonday,
+  initialWeek,
   publishedWeeks,
   saving,
   rollingBack,
+  submitLabel,
+  hideWeekSwitcher = false,
+  onDraftChange,
   onSave,
   onRollback,
 }: WeekEditorProps) {
@@ -140,15 +151,21 @@ export function AdminWeekEditor({
 
   const initialExisting = findExisting(initialMonday);
   const [draft, setDraft] = useState<MenuWeek>(() =>
-    initialExisting
-      ? cloneWeek(initialExisting.week)
-      : createBlankWeek(initialMonday),
+    initialWeek
+      ? cloneWeek(initialWeek)
+      : initialExisting
+        ? cloneWeek(initialExisting.week)
+        : createBlankWeek(initialMonday),
   );
+  useEffect(() => {
+    onDraftChange?.(draft);
+  }, [draft, onDraftChange]);
   const [activeDayDate, setActiveDayDate] = useState<string>(
     () => draft.days[0]?.date ?? initialMonday,
   );
   const [quickPasteSlot, setQuickPasteSlot] = useState<MealSlot | null>(null);
   const [quickPasteText, setQuickPasteText] = useState('');
+  const [pushImmediately, setPushImmediately] = useState(false);
 
   const currentPublished = findExisting(draft.weekStart);
 
@@ -157,6 +174,25 @@ export function AdminWeekEditor({
       return;
     }
     const monday = getMondayOfWeek(rawDate);
+    if (hideWeekSwitcher) {
+      // In draft review mode, re-anchor existing draft days onto the newly picked Monday
+      const reanchoredDays = draft.days.map((day) => {
+        const nextDate = addDays(monday, day.weekday - 1);
+        return {
+          ...day,
+          date: nextDate,
+        };
+      });
+      const lastDate = reanchoredDays[reanchoredDays.length - 1]?.date ?? monday;
+      setDraft({
+        ...draft,
+        weekStart: monday,
+        weekEnd: lastDate,
+        days: reanchoredDays,
+      });
+      setActiveDayDate(reanchoredDays[0]?.date ?? monday);
+      return;
+    }
     const existing = findExisting(monday);
     const next = existing ? cloneWeek(existing.week) : createBlankWeek(monday);
     setDraft(next);
@@ -299,10 +335,14 @@ export function AdminWeekEditor({
         };
       }),
     };
-    await onSave(cleaned);
+    await onSave(cleaned, { pushImmediately });
+    setPushImmediately(false);
   };
 
   const handleRollbackClick = async () => {
+    if (!onRollback) {
+      return;
+    }
     await onRollback(draft.weekStart);
   };
 
@@ -338,7 +378,7 @@ export function AdminWeekEditor({
               </span>
             )}
 
-            {currentPublished?.hasPreviousRevision ? (
+            {!hideWeekSwitcher && onRollback && currentPublished?.hasPreviousRevision ? (
               <button
                 type="button"
                 disabled={rollingBack || saving}
@@ -353,7 +393,7 @@ export function AdminWeekEditor({
           </div>
         </div>
 
-        {publishedWeeks.length > 0 ? (
+        {!hideWeekSwitcher && publishedWeeks.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span className="text-[12px] text-muted">已发布周：</span>
             {publishedWeeks.map((w) => (
@@ -600,7 +640,13 @@ export function AdminWeekEditor({
                             className="rounded-md border border-line bg-paper px-2 py-1 text-[13px] text-ink outline-none focus:border-accent sm:col-span-3"
                           />
                           <div className="flex items-center justify-between gap-1 sm:col-span-2">
-                            <label className="flex items-center gap-1 text-[11px] text-muted">
+                            <label
+                              className={`flex items-center gap-1 text-[11px] ${
+                                dish.truncated
+                                  ? 'font-semibold text-accent'
+                                  : 'text-muted'
+                              }`}
+                            >
                               <input
                                 type="checkbox"
                                 checked={dish.truncated}
@@ -610,7 +656,7 @@ export function AdminWeekEditor({
                                   })
                                 }
                               />
-                              截断
+                              {dish.truncated ? '⚠️ 截断' : '截断'}
                             </label>
                             <button
                               type="button"
@@ -631,13 +677,24 @@ export function AdminWeekEditor({
         ) : null}
       </section>
 
-      <div className="flex justify-end">
+      <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-card px-3.5 py-2.5 text-[13px] text-ink">
+          <input
+            type="checkbox"
+            checked={pushImmediately}
+            onChange={(e) => setPushImmediately(e.target.checked)}
+            className="h-4 w-4 accent-accent"
+          />
+          <span>发布后立即向家人推送明日食谱（适合周日晚补传）</span>
+        </label>
         <button
           type="submit"
           disabled={saving}
-          className="w-full rounded-xl bg-accent px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-50 sm:w-auto"
+          className="w-full shrink-0 rounded-xl bg-accent px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-50 sm:w-auto"
         >
-          {saving ? '正在保存发布…' : `保存并发布 ${draft.weekStart} 周食谱`}
+          {saving
+            ? '正在保存发布…'
+            : (submitLabel ?? `保存并发布 ${draft.weekStart} 周食谱`)}
         </button>
       </div>
     </form>

@@ -2,11 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  DraftWarningSchema,
   MenuWeekSchema,
   PublicSettingsSchema,
+  PushSettingsSchema,
+  computeDraftWarnings,
+  type DraftWarning,
   type MenuRevisionSummary,
   type MenuWeek,
   type PublicSettings,
+  type PushChannel,
+  type PushDeliveryLogEntry,
+  type PushSettings,
+  type PushTriggerType,
 } from '@kabu-menu/shared';
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
@@ -14,6 +22,16 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   hideSchoolName: true,
   cutoffHour: 16,
   dislikeKeywords: ['菠萝', '凤梨'],
+};
+
+export const DEFAULT_PUSH_SETTINGS: PushSettings = {
+  dailyPushEnabled: true,
+  dailyPushTime: '18:00',
+  barkEnabled: true,
+  wxpusherEnabled: true,
+  sundayReminderEnabled: true,
+  sundayReminderTime: '20:00',
+  includeFamilyPassInLinks: true,
 };
 
 export interface WeeklyMenuRow {
@@ -28,6 +46,17 @@ export interface WeeklyMenuRow {
 export interface AdminWeeklyMenuRow extends WeeklyMenuRow {
   hasPreviousRevision: boolean;
   previousRevision: MenuRevisionSummary | null;
+}
+
+export interface DraftRecord {
+  id: string;
+  targetWeekStart: string;
+  week: MenuWeek;
+  warnings: DraftWarning[];
+  imageFilename: string | null;
+  modelUsed: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 interface RawWeeklyMenuRow {
@@ -46,6 +75,27 @@ interface RawRevisionRow {
   payload_json: string;
   image_filename: string | null;
   created_at: string;
+}
+
+interface RawDraftRow {
+  id: string;
+  target_week_start: string;
+  payload_json: string;
+  warnings_json: string;
+  image_filename: string | null;
+  model_used: string;
+  created_at: string;
+  expires_at: string;
+}
+
+interface RawPushLogRow {
+  id: number;
+  target_date: string;
+  channel: string;
+  trigger_type: string;
+  status: string;
+  detail: string | null;
+  sent_at: string;
 }
 
 export class MenuDatabase {
@@ -125,11 +175,66 @@ export class MenuDatabase {
           PRAGMA user_version = 2;
           COMMIT;
         `);
+        currentVersion = 2;
       } catch (err) {
         this.db.exec('ROLLBACK;');
         throw err;
       }
     }
+
+    if (currentVersion < 3) {
+      this.db.exec('BEGIN;');
+      try {
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS menu_drafts (
+            id TEXT PRIMARY KEY,
+            target_week_start TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            warnings_json TEXT NOT NULL,
+            image_filename TEXT,
+            model_used TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_menu_drafts_expires_at
+            ON menu_drafts (expires_at);
+          CREATE INDEX IF NOT EXISTS idx_menu_drafts_created_at
+            ON menu_drafts (created_at DESC);
+
+          CREATE TABLE IF NOT EXISTS ai_parse_quotas (
+            shanghai_date TEXT PRIMARY KEY,
+            parse_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS push_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target_date TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            trigger_type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            detail TEXT,
+            sent_at TEXT NOT NULL
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_push_logs_scheduled_dedup
+            ON push_logs (target_date, channel, trigger_type)
+            WHERE trigger_type IN ('daily_preview', 'missing_upload_reminder') AND status = 'sent';
+
+          PRAGMA user_version = 3;
+          COMMIT;
+        `);
+      } catch (err) {
+        this.db.exec('ROLLBACK;');
+        throw err;
+      }
+    }
+  }
+
+  getSchemaVersion(): number {
+    const row = this.db.prepare('PRAGMA user_version').get() as
+      | { user_version: number }
+      | undefined;
+    return row?.user_version ?? 0;
   }
 
   healthCheck(): boolean {
@@ -138,6 +243,8 @@ export class MenuDatabase {
       | undefined;
     return row?.ok === 1;
   }
+
+  // ---- Settings & Session Version ----
 
   getSessionVersion(): number {
     const row = this.db
@@ -200,6 +307,245 @@ export class MenuDatabase {
       )
       .run('public_settings', JSON.stringify(validated), updatedAt);
   }
+
+  getPushSettings(): PushSettings {
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get('push_settings') as { value_json: string } | undefined;
+
+    if (!row) {
+      return DEFAULT_PUSH_SETTINGS;
+    }
+    try {
+      const parsed = PushSettingsSchema.safeParse(JSON.parse(row.value_json));
+      return parsed.success ? parsed.data : DEFAULT_PUSH_SETTINGS;
+    } catch {
+      return DEFAULT_PUSH_SETTINGS;
+    }
+  }
+
+  savePushSettings(settings: PushSettings, updatedAt: string): void {
+    const validated = PushSettingsSchema.parse(settings);
+    this.db
+      .prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run('push_settings', JSON.stringify(validated), updatedAt);
+  }
+
+  // ---- Push Delivery Logs ----
+
+  hasScheduledPushBeenSent(
+    targetDate: string,
+    channel: PushChannel,
+    triggerType: 'daily_preview' | 'missing_upload_reminder',
+  ): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 AS found
+         FROM push_logs
+         WHERE target_date = ? AND channel = ? AND trigger_type = ? AND status = 'sent'
+         LIMIT 1`,
+      )
+      .get(targetDate, channel, triggerType) as { found: number } | undefined;
+    return row?.found === 1;
+  }
+
+  recordPushDelivery(entry: {
+    targetDate: string;
+    channel: PushChannel;
+    triggerType: PushTriggerType;
+    status: 'sent' | 'failed';
+    detail: string | null;
+    sentAt: string;
+  }): boolean {
+    const result = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO push_logs (target_date, channel, trigger_type, status, detail, sent_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        entry.targetDate,
+        entry.channel,
+        entry.triggerType,
+        entry.status,
+        entry.detail,
+        entry.sentAt,
+      );
+    return Number(result.changes) > 0;
+  }
+
+  listRecentPushLogs(limit = 10): PushDeliveryLogEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, target_date, channel, trigger_type, status, detail, sent_at
+         FROM push_logs
+         ORDER BY id DESC
+         LIMIT ?`,
+      )
+      .all(limit) as unknown as RawPushLogRow[];
+
+    const results: PushDeliveryLogEntry[] = [];
+    for (const row of rows) {
+      if (
+        (row.channel === 'bark' || row.channel === 'wxpusher') &&
+        (row.trigger_type === 'daily_preview' ||
+          row.trigger_type === 'missing_upload_reminder' ||
+          row.trigger_type === 'manual_test' ||
+          row.trigger_type === 'publish_immediate') &&
+        (row.status === 'sent' || row.status === 'failed')
+      ) {
+        results.push({
+          id: row.id,
+          targetDate: row.target_date,
+          channel: row.channel,
+          triggerType: row.trigger_type,
+          status: row.status,
+          detail: row.detail,
+          sentAt: row.sent_at,
+        });
+      }
+    }
+    return results;
+  }
+
+  // ---- AI Parse Quotas & Menu Drafts ----
+
+  getAiParseCount(shanghaiDate: string): number {
+    const row = this.db
+      .prepare('SELECT parse_count FROM ai_parse_quotas WHERE shanghai_date = ?')
+      .get(shanghaiDate) as { parse_count: number } | undefined;
+    return row?.parse_count ?? 0;
+  }
+
+  incrementAiParseCount(shanghaiDate: string, updatedAt: string): number {
+    this.db
+      .prepare(
+        `INSERT INTO ai_parse_quotas (shanghai_date, parse_count, updated_at)
+         VALUES (?, 1, ?)
+         ON CONFLICT(shanghai_date) DO UPDATE SET
+           parse_count = ai_parse_quotas.parse_count + 1,
+           updated_at = excluded.updated_at`,
+      )
+      .run(shanghaiDate, updatedAt);
+    return this.getAiParseCount(shanghaiDate);
+  }
+
+  insertDraft(record: DraftRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO menu_drafts (
+           id, target_week_start, payload_json, warnings_json,
+           image_filename, model_used, created_at, expires_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        record.id,
+        record.targetWeekStart,
+        JSON.stringify(record.week),
+        JSON.stringify(record.warnings),
+        record.imageFilename,
+        record.modelUsed,
+        record.createdAt,
+        record.expiresAt,
+      );
+  }
+
+  private parseDraftRow(row: RawDraftRow): DraftRecord | null {
+    try {
+      const parsedWeek = MenuWeekSchema.safeParse(JSON.parse(row.payload_json));
+      if (!parsedWeek.success) {
+        return null;
+      }
+      const parsedWarnings = DraftWarningSchema.array().safeParse(
+        JSON.parse(row.warnings_json),
+      );
+      return {
+        id: row.id,
+        targetWeekStart: row.target_week_start,
+        week: parsedWeek.data,
+        warnings: parsedWarnings.success
+          ? parsedWarnings.data
+          : computeDraftWarnings(parsedWeek.data),
+        imageFilename: row.image_filename,
+        modelUsed: row.model_used,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  listDraftRows(): DraftRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, target_week_start, payload_json, warnings_json,
+                image_filename, model_used, created_at, expires_at
+         FROM menu_drafts
+         ORDER BY created_at DESC`,
+      )
+      .all() as unknown as RawDraftRow[];
+
+    const results: DraftRecord[] = [];
+    for (const row of rows) {
+      const parsed = this.parseDraftRow(row);
+      if (parsed) {
+        results.push(parsed);
+      }
+    }
+    return results;
+  }
+
+  getDraftRow(id: string): DraftRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT id, target_week_start, payload_json, warnings_json,
+                image_filename, model_used, created_at, expires_at
+         FROM menu_drafts
+         WHERE id = ?`,
+      )
+      .get(id) as unknown as RawDraftRow | undefined;
+    return row ? this.parseDraftRow(row) : null;
+  }
+
+  deleteDraftRow(id: string): void {
+    this.db.prepare('DELETE FROM menu_drafts WHERE id = ?').run(id);
+  }
+
+  deleteExpiredDraftRows(nowIso: string): Array<{ id: string; imageFilename: string | null }> {
+    const expired = this.db
+      .prepare(
+        'SELECT id, image_filename FROM menu_drafts WHERE expires_at <= ?',
+      )
+      .all(nowIso) as Array<{ id: string; image_filename: string | null }>;
+
+    if (expired.length > 0) {
+      this.db
+        .prepare('DELETE FROM menu_drafts WHERE expires_at <= ?')
+        .run(nowIso);
+    }
+
+    return expired.map((row) => ({
+      id: row.id,
+      imageFilename: row.image_filename,
+    }));
+  }
+
+  listActiveDraftImageFilenames(): Set<string> {
+    const rows = this.db
+      .prepare(
+        'SELECT image_filename FROM menu_drafts WHERE image_filename IS NOT NULL',
+      )
+      .all() as Array<{ image_filename: string }>;
+    return new Set(rows.map((r) => r.image_filename));
+  }
+
+  // ---- Published Weekly Menus & Revisions ----
 
   countWeeks(): number {
     const row = this.db
@@ -356,7 +702,7 @@ export class MenuDatabase {
     };
   }
 
-  private parseRow(row: RawWeeklyMenuRow): WeeklyMenuRow | null {
+  private parseWeekRow(row: RawWeeklyMenuRow): WeeklyMenuRow | null {
     try {
       const parsed = MenuWeekSchema.safeParse(JSON.parse(row.payload_json));
       if (!parsed.success) {
@@ -386,7 +732,7 @@ export class MenuDatabase {
 
     const results: WeeklyMenuRow[] = [];
     for (const row of rows) {
-      const parsed = this.parseRow(row);
+      const parsed = this.parseWeekRow(row);
       if (parsed) {
         results.push(parsed);
       }
@@ -414,7 +760,7 @@ export class MenuDatabase {
       )
       .get(weekStart) as unknown as RawWeeklyMenuRow | undefined;
 
-    return row ? this.parseRow(row) : null;
+    return row ? this.parseWeekRow(row) : null;
   }
 
   getAdminWeek(weekStart: string): AdminWeeklyMenuRow | null {
