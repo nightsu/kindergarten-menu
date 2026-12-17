@@ -1,9 +1,21 @@
 import {
+  AlertTriangle,
+  Apple,
+  Coffee,
+  Moon,
+  Sparkles,
+  Sunrise,
+  Utensils,
+  type LucideIcon,
+} from 'lucide-react';
+import { Badge } from '@/components/arc/badge/badge';
+import {
   MEAL_SLOT_LABELS,
   matchDislikes,
   type DishItem,
   type MealSlot,
 } from '@kabu-menu/shared';
+import styles from './MealCard.module.css';
 
 interface MealCardProps {
   slot: MealSlot;
@@ -12,12 +24,12 @@ interface MealCardProps {
   isActiveSlot: boolean;
 }
 
-const SLOT_ICON: Record<MealSlot, string> = {
-  breakfast: '🌅',
-  morning_snack: '🍎',
-  lunch: '🍚',
-  afternoon_snack: '🫖',
-  dinner: '🌙',
+const SLOT_ICONS: Record<MealSlot, LucideIcon> = {
+  breakfast: Sunrise,
+  morning_snack: Apple,
+  lunch: Utensils,
+  afternoon_snack: Coffee,
+  dinner: Moon,
 };
 
 export function MealCard({
@@ -27,81 +39,104 @@ export function MealCard({
   isActiveSlot,
 }: MealCardProps) {
   const label = MEAL_SLOT_LABELS[slot];
+  const Icon = SLOT_ICONS[slot];
+  const headingId = `meal-slot-${slot}`;
 
   return (
     <section
-      className={[
-        'rounded-2xl border bg-card p-4 shadow-sm',
-        isActiveSlot ? 'border-orange ring-1 ring-orange' : 'border-line',
-      ].join(' ')}
+      aria-labelledby={headingId}
+      className={[styles.card, isActiveSlot ? styles.cardActive : '']
+        .filter(Boolean)
+        .join(' ')}
     >
-      <header className="mb-3 flex items-center justify-between gap-2 border-b border-line pb-2.5">
-        <h2 className="flex items-center gap-2 text-[19px] font-bold tracking-tight text-ink">
-          <span aria-hidden="true">{SLOT_ICON[slot]}</span>
+      <header className={styles.header}>
+        <h2 id={headingId} className={styles.heading}>
+          <Icon
+            size={18}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className={[
+              styles.slotIcon,
+              isActiveSlot ? styles.slotIconActive : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          />
           <span>{label}</span>
         </h2>
         {isActiveSlot ? (
-          <span className="rounded-full bg-warmbg px-2.5 py-0.5 text-[12px] font-semibold text-warmtext">
+          <Badge tone="info" dot pill>
             当前餐次
-          </span>
+          </Badge>
         ) : null}
       </header>
 
       {dishes === null || dishes.length === 0 ? (
-        <p className="py-1 text-[15px] text-muted">该餐次不供应</p>
+        <p className={styles.emptyText}>该餐次不供应</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className={styles.list}>
           {dishes.map((dish, idx) => {
             const match = matchDislikes(dish, dislikeKeywords);
             const matchedText = match.matchedKeywords.join('、');
+            const hasMeta =
+              Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
 
             return (
               <li
                 key={`${dish.name}-${idx}`}
-                className={[
-                  'rounded-xl px-3 py-2.5',
-                  match.hasMatch
-                    ? 'border border-alertborder bg-alertbg'
-                    : 'bg-paper',
-                ].join(' ')}
+                className={[styles.item, match.hasMatch ? styles.itemAlert : '']
+                  .filter(Boolean)
+                  .join(' ')}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[18px] font-semibold leading-snug text-ink">
-                    {dish.name}
-                  </span>
+                <div className={styles.dishRow}>
+                  <span className={styles.dishName}>{dish.name}</span>
                   {match.hasMatch ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-0.5 text-[13px] font-semibold text-white">
-                      <span aria-hidden="true">🍍</span>
-                      <span>含「{matchedText}」</span>
-                    </span>
+                    <Badge
+                      tone="warning"
+                      size="md"
+                      pill
+                      icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                    >
+                      {`含「${matchedText}」`}
+                    </Badge>
                   ) : null}
                 </div>
 
                 {match.matchedInName && dish.allergyAlt && !match.matchedInAlt ? (
-                  <p className="mt-1.5 text-[14px] font-medium text-accent">
-                    原菜含「{matchedText}」 → 可选过敏替代：{dish.allergyAlt}
+                  <p className={styles.altHint}>
+                    原菜含「{matchedText}」，可选过敏替代：{dish.allergyAlt}
                   </p>
                 ) : null}
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  {dish.allergyAlt ? (
-                    <span className="inline-flex items-center rounded-md border border-alertborder bg-white px-2 py-0.5 text-[13px] font-medium text-warmtext">
-                      过敏替代：{dish.allergyAlt}
-                    </span>
-                  ) : null}
+                {hasMeta ? (
+                  <div className={styles.badges}>
+                    {dish.allergyAlt ? (
+                      <Badge color="amber" size="md" outline>
+                        {`过敏替代：${dish.allergyAlt}`}
+                      </Badge>
+                    ) : null}
 
-                  {dish.note ? (
-                    <span className="inline-flex items-center rounded-md border border-line bg-leafbg px-2 py-0.5 text-[13px] font-medium text-leaf">
-                      园方标注：{dish.note}
-                    </span>
-                  ) : null}
+                    {dish.note ? (
+                      <Badge
+                        color="teal"
+                        size="md"
+                        icon={<Sparkles size={12} strokeWidth={1.75} />}
+                      >
+                        {`园方标注：${dish.note}`}
+                      </Badge>
+                    ) : null}
 
-                  {dish.truncated ? (
-                    <span className="inline-flex items-center rounded-md border border-line bg-white px-2 py-0.5 text-[12px] text-muted">
-                      ⚠️ 原图文字有截断
-                    </span>
-                  ) : null}
-                </div>
+                    {dish.truncated ? (
+                      <Badge
+                        tone="warning"
+                        size="sm"
+                        icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                      >
+                        原图文字有截断
+                      </Badge>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             );
           })}

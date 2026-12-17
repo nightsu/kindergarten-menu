@@ -192,13 +192,35 @@ DOCKER_CONTAINER=kabu-menu /opt/kabu-menu/deploy/scripts/backup.sh
 
 ---
 
-## 5. 日常更新命令
+## 5. 日常更新与 GitHub Actions 自动同步部署
+
+### 5.1 开启 `git push` 自动部署（推荐）
+
+仓库内置的 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 已集成 `deploy` 任务：每次推送到 `main` 分支并通过类型检查与全部测试后，若检测到配置了 `DEPLOY_HOST` 与 `DEPLOY_SSH_KEY` Secret，会自动通过 SSH 登录腾讯云轻量服务器拉取最新代码、构建并重启服务，最后校验 `/api/health`。
+
+一次性配置步骤：
+
+1. **在服务器上允许部署用户免密重启 `kabu-menu` 服务**：
+   ```bash
+   echo "$USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl restart kabu-menu, /usr/bin/journalctl -u kabu-menu *" | sudo tee /etc/sudoers.d/kabu-menu-deploy
+   sudo chmod 440 /etc/sudoers.d/kabu-menu-deploy
+   ```
+2. **在本机生成一把专用部署密钥并写入 GitHub Secrets**：
+   ```bash
+   ssh-keygen -t ed25519 -N "" -C "github-actions-kabu-menu" -f ~/.ssh/kabu_menu_deploy
+   # 将 ~/.ssh/kabu_menu_deploy.pub 的一行内容追加到服务器的 ~/.ssh/authorized_keys
+   gh secret set DEPLOY_HOST --repo <your-org>/kindergarten-menu --body "<YOUR_SERVER_PUBLIC_IP>"
+   gh secret set DEPLOY_USER --repo <your-org>/kindergarten-menu --body "ubuntu"
+   gh secret set DEPLOY_SSH_KEY --repo <your-org>/kindergarten-menu < ~/.ssh/kabu_menu_deploy
+   ```
+
+### 5.2 手动更新命令
 
 ```bash
 # 模式 A（原生 systemd）
 cd /opt/kabu-menu
 git pull
-pnpm install --frozen-lockfile && pnpm build
+pnpm install --frozen-lockfile && NODE_OPTIONS=--max-old-space-size=1024 pnpm build
 sudo systemctl restart kabu-menu
 curl -s http://127.0.0.1:3000/api/health
 ```

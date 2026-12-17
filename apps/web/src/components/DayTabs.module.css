@@ -1,0 +1,12 @@
+.wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.segmented {
+  width: 100%;
+}
+
+.dateNum {
+  font-variant-numeric: tabular-nums;
+}

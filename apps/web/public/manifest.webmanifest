@@ -4,10 +4,15 @@
   "description": "幼儿园每周食谱移动查看端，支持放学自动预告明日菜单与忌口提醒。",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fafaf6",
-  "theme_color": "#fafaf6",
+  "background_color": "#faf7f2",
+  "theme_color": "#faf7f2",
   "lang": "zh-CN",
   "icons": [
+    {
+      "src": "/icons/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",

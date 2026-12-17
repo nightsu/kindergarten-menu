@@ -1,4 +1,16 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { Image as ImageIcon, Sparkles, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { Badge } from '@/components/arc/badge/badge';
+import { Button } from '@/components/arc/button/button';
+import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph';
+import { DatePicker } from '@/components/arc/date-picker/date-picker';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import {
+  FileDropzone,
+  type FileDropzoneItem,
+} from '@/components/arc/file-dropzone/file-dropzone';
+import { UsageMeter } from '@/components/arc/usage-meter/usage-meter';
 import {
   computeDraftWarnings,
   getMondayOfWeek,
@@ -8,22 +20,24 @@ import {
   type MenuDraftResponse,
   type MenuWeek,
 } from '@kabu-menu/shared';
-import { AdminWeekEditor } from './AdminWeekEditor.js';
-import { ImageLightbox } from './ImageLightbox.js';
+import {
+  calendarDateToLocalDate,
+  localDateToCalendarDate,
+} from '../lib/date-picker-adapter.js';
 import {
   formatFileSizeKb,
   prepareMenuImageForUpload,
   type PreparedMenuImage,
 } from '../lib/image-prep.js';
+import styles from './AdminDraftsPanel.module.css';
+import { AdminWeekEditor } from './AdminWeekEditor.js';
+import { ImageLightbox } from './ImageLightbox.js';
 
 interface AdminDraftsPanelProps {
   initialMonday: string;
   drafts: MenuDraftResponse[];
   dailyQuota: AdminDraftsListResponse['dailyQuota'] | null;
   publishedWeeks: AdminWeekResponse[];
-  uploading: boolean;
-  publishingDraftId: string | null;
-  deletingDraftId: string | null;
   onUploadAndParse: (params: {
     blob: Blob;
     filename: string;
@@ -37,26 +51,17 @@ interface AdminDraftsPanelProps {
   onDeleteDraft: (draftId: string) => Promise<void>;
 }
 
-function warningBadgeMeta(warning: DraftWarning): {
-  label: string;
-  className: string;
+function warningMeta(warning: DraftWarning): {
+  tone: 'warning' | 'info';
+  title: string;
 } {
   switch (warning.type) {
     case 'date_mismatch':
-      return {
-        label: '⚠️ 日期可能不符',
-        className: 'border-alertborder bg-alertbg text-accent',
-      };
+      return { tone: 'warning', title: '原图日期与目标周可能不符' };
     case 'truncated_text':
-      return {
-        label: '⚠️ 疑似截断',
-        className: 'border-alertborder bg-alertbg text-accent',
-      };
+      return { tone: 'warning', title: '检测到疑似截断文字' };
     case 'duplicate_dish':
-      return {
-        label: '💡 同日重复菜品',
-        className: 'border-line bg-warmbg text-warmtext',
-      };
+      return { tone: 'info', title: '同日不同餐次出现同名菜品' };
   }
 }
 
@@ -79,17 +84,12 @@ export function AdminDraftsPanel({
   drafts,
   dailyQuota,
   publishedWeeks,
-  uploading,
-  publishingDraftId,
-  deletingDraftId,
   onUploadAndParse,
   onPublishDraft,
   onDeleteDraft,
 }: AdminDraftsPanelProps) {
   const [targetWeekStart, setTargetWeekStart] = useState(initialMonday);
-  const [prepError, setPrepError] = useState<string | null>(null);
   const [lastPrep, setLastPrep] = useState<PreparedMenuImage | null>(null);
-  const [dragOver, setDragOver] = useState(false);
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(
     () => drafts[0]?.id ?? null,
   );
@@ -102,8 +102,6 @@ export function AdminDraftsPanel({
     title: string;
   } | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
   const activeDraft =
     drafts.find((d) => d.id === selectedDraftId) ?? drafts[0] ?? null;
 
@@ -115,159 +113,124 @@ export function AdminDraftsPanel({
       )
     : [];
 
-  const handleFile = async (file: File | undefined) => {
-    if (!file) {
-      return;
+  const handleDropzoneUpload = async (
+    item: FileDropzoneItem,
+    { onProgress }: { onProgress: (percent: number) => void; signal: AbortSignal },
+  ): Promise<void> => {
+    if (!item.file) {
+      throw new Error('未读取到图片文件');
     }
-    setPrepError(null);
-    setLastPrep(null);
-
-    let prepared: PreparedMenuImage;
-    try {
-      prepared = await prepareMenuImageForUpload(file);
-      setLastPrep(prepared);
-    } catch (err) {
-      setPrepError(
-        err instanceof Error ? err.message : '图片预处理失败，请换一张图片重试',
-      );
-      return;
-    }
+    onProgress(15);
+    const prepared = await prepareMenuImageForUpload(item.file);
+    setLastPrep(prepared);
+    onProgress(40);
 
     const created = await onUploadAndParse({
       blob: prepared.blob,
       filename: prepared.filename,
       weekStart: targetWeekStart,
     });
-    if (created) {
-      setSelectedDraftId(created.id);
-      setLiveReviewState({ draftId: created.id, week: created.week });
+
+    if (!created) {
+      throw new Error('AI 视觉识别未完成，请查看上方提示后重试');
     }
-  };
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    void handleFile(file);
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragOver(false);
-    const file = e.dataTransfer.files?.[0];
-    void handleFile(file);
+    onProgress(100);
+    setSelectedDraftId(created.id);
+    setLiveReviewState({ draftId: created.id, week: created.week });
   };
 
   return (
-    <div className="space-y-4">
-      {/* Upload Card */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <div className={styles.stack}>
+      <section aria-labelledby="ai-upload-heading" className={styles.section}>
+        <div className={styles.sectionHeader}>
           <div>
-            <h2 className="text-[16px] font-bold text-ink">
-              📸 AI 识别食谱图（草稿箱）
+            <h2 id="ai-upload-heading" className={styles.sectionTitle}>
+              上传食谱图生成草稿
             </h2>
-            <p className="text-[12px] text-muted">
-              上传食谱原图后自动客户端压缩与 EXIF 纠偏，AI 识别结果进入草稿箱供人工核对后再发布
+            <p className={styles.sectionDesc}>
+              客户端自动修正手机照片方向并压缩，多模态模型识别后进入草稿箱供人工核对发布
             </p>
           </div>
-          {dailyQuota ? (
-            <span className="rounded-full border border-line bg-paper px-2.5 py-1 font-mono text-[12px] text-muted">
-              今日识别配额 {dailyQuota.used}/{dailyQuota.limit}
-            </span>
-          ) : null}
         </div>
 
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <label
-            htmlFor="draft-target-monday"
-            className="text-[13px] font-semibold text-ink"
-          >
-            目标周（周一）：
-          </label>
-          <input
-            id="draft-target-monday"
-            type="date"
-            value={targetWeekStart}
-            onChange={(e) => {
-              if (e.target.value) {
-                setTargetWeekStart(getMondayOfWeek(e.target.value));
+        <div className={styles.uploadRow}>
+          <DatePicker
+            label="识别归属目标周 (自动对齐周一)"
+            locale="zh-CN"
+            showToday
+            value={calendarDateToLocalDate(targetWeekStart)}
+            onChange={(picked) => {
+              if (picked) {
+                setTargetWeekStart(
+                  getMondayOfWeek(localDateToCalendarDate(picked)),
+                );
               }
             }}
-            className="rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-[14px] text-ink outline-none focus:border-accent"
+            description="识别完成后，也可在下方草稿核对区一键重调目标周一"
           />
-          <span className="text-[12px] text-muted">
-            已自动定位到本周/下周周一，支持 iOS 快捷指令上传的草稿同步审阅
-          </span>
+
+          {dailyQuota ? (
+            <UsageMeter
+              label="今日 AI 视觉识别配额"
+              unit=" 次"
+              decimals={0}
+              freeLabel="今日剩余"
+              overLabel="超出上限"
+              limit={dailyQuota.limit}
+              segments={[
+                {
+                  id: 'used',
+                  label: '今日已用',
+                  value: dailyQuota.used,
+                },
+              ]}
+            />
+          ) : null}
         </div>
 
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={handleDrop}
-          className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${
-            dragOver
-              ? 'border-accent bg-warmbg'
-              : 'border-line bg-paper'
-          }`}
-        >
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/*"
-            onChange={handleFileChange}
-            disabled={uploading}
-            className="hidden"
-          />
-          <p className="mb-2 text-[14px] font-medium text-ink">
-            {uploading
-              ? '正在调用 AI 视觉识别食谱，请耐心等待约 5–20 秒…'
-              : '选择或拖放幼儿园周食谱图片（JPG / PNG / WebP）'}
+        <FileDropzone
+          accept="image/jpeg,image/png,image/webp,image/*"
+          multiple={false}
+          maxFiles={3}
+          maxSize={10 * 1024 * 1024}
+          compactAt={1}
+          label="拖放或点击选择幼儿园周食谱图片"
+          description="支持 JPG、PNG、WebP 或直接粘贴截图，单张最大 10 MB"
+          dropLabel="松开即可开始识别本周食谱"
+          note="识别约需 10 至 25 秒，完成后自动打开下方草稿审校"
+          onUpload={handleDropzoneUpload}
+        />
+
+        {lastPrep ? (
+          <p className={styles.prepNote}>
+            最近一次图片预处理：{lastPrep.originalWidth}×{lastPrep.originalHeight} (
+            {formatFileSizeKb(lastPrep.originalBytes)}) 转为{' '}
+            {lastPrep.preparedWidth}×{lastPrep.preparedHeight} JPEG (
+            {formatFileSizeKb(lastPrep.preparedBytes)})，已清除拍摄元数据
           </p>
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="rounded-xl bg-accent px-4 py-2 text-[14px] font-semibold text-white transition-opacity disabled:opacity-50"
-          >
-            {uploading ? 'AI 识别中…' : '选择图片并开始识别'}
-          </button>
-
-          {lastPrep ? (
-            <p className="mt-2.5 font-mono text-[12px] text-muted">
-              已预处理：{lastPrep.originalWidth}×{lastPrep.originalHeight} (
-              {formatFileSizeKb(lastPrep.originalBytes)}) →{' '}
-              {lastPrep.preparedWidth}×{lastPrep.preparedHeight} JPEG (
-              {formatFileSizeKb(lastPrep.preparedBytes)})
-              {lastPrep.wasDownscaled ? ' · 已按长边 ≤2048px 缩放并清除 EXIF' : ' · 已重编码并清除 EXIF'}
-            </p>
-          ) : null}
-
-          {prepError ? (
-            <p className="mt-2.5 rounded-lg border border-alertborder bg-alertbg px-3 py-1.5 text-[13px] font-medium text-accent">
-              {prepError}
-            </p>
-          ) : null}
-        </div>
+        ) : null}
       </section>
 
-      {/* Pending Drafts List */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-[15px] font-bold text-ink">
-            待审阅草稿（{drafts.length}）
-          </h3>
-          <span className="text-[12px] text-muted">草稿保留 7 天自动清理</span>
+      <section aria-labelledby="pending-drafts-heading" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <div>
+            <h3 id="pending-drafts-heading" className={styles.sectionTitle}>
+              待审阅草稿 ({drafts.length})
+            </h3>
+            <p className={styles.sectionDesc}>
+              包含网页上传与 iOS 快捷指令传入的草稿，保留 7 天自动清理
+            </p>
+          </div>
         </div>
 
         {drafts.length === 0 ? (
-          <p className="rounded-xl border border-line bg-paper px-4 py-5 text-center text-[13px] text-muted">
-            暂无待审阅草稿。上传一张食谱图，或通过 iOS 快捷指令发送图片到这里。
-          </p>
+          <EmptyState
+            icon={<Sparkles size={22} strokeWidth={1.75} />}
+            title="暂无待审阅草稿"
+            description="在上方选择一张老师发布的周食谱图片，几秒后即可在这里对照原图核对发布。"
+          />
         ) : (
-          <div className="space-y-2">
+          <div className={styles.draftList}>
             {drafts.map((item) => {
               const isSelected = activeDraft?.id === item.id;
               const dateMismatchCount = item.warnings.filter(
@@ -283,94 +246,98 @@ export function AdminDraftsPanel({
               return (
                 <div
                   key={item.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition-colors ${
-                    isSelected
-                      ? 'border-accent bg-warmbg/60'
-                      : 'border-line bg-paper'
-                  }`}
+                  className={[
+                    styles.draftItem,
+                    isSelected ? styles.draftItemActive : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className={styles.draftLeft}>
                     {item.imageUrl ? (
                       <button
                         type="button"
+                        aria-label={`放大查看 ${item.targetWeekStart} 草稿原图`}
                         onClick={() =>
                           setLightboxImage({
                             url: item.imageUrl ?? '',
-                            title: `草稿原图 · ${item.targetWeekStart}`,
+                            title: `草稿原图 (${item.targetWeekStart})`,
                           })
                         }
-                        className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-line bg-card"
-                        title="点击放大查看原图"
+                        className={styles.thumbButton}
                       >
                         <img
                           src={item.imageUrl}
                           alt={`草稿 ${item.targetWeekStart}`}
-                          className="h-full w-full object-cover"
+                          className={styles.thumbImage}
                         />
                       </button>
                     ) : null}
 
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-[14px] font-bold text-ink">
+                    <div className={styles.draftInfo}>
+                      <div className={styles.draftTitleRow}>
+                        <span className={styles.draftWeek}>
                           {item.targetWeekStart} 周
                         </span>
-                        <span className="rounded-full border border-line bg-card px-2 py-0.5 font-mono text-[11px] text-muted">
+                        <Badge size="sm" tone="neutral">
                           {item.modelUsed}
-                        </span>
-                        <span className="text-[11px] text-muted">
+                        </Badge>
+                        <span className={styles.draftTime}>
                           {formatCreatedAt(item.createdAt)}
                         </span>
                       </div>
 
-                      <div className="mt-1 flex flex-wrap gap-1.5">
+                      <div className={styles.draftBadges}>
                         {dateMismatchCount > 0 ? (
-                          <span className="rounded-full border border-alertborder bg-alertbg px-2 py-0.5 text-[11px] font-semibold text-accent">
-                            ⚠️ 日期可能不符
-                          </span>
+                          <Badge size="sm" tone="warning" pill>
+                            日期可能不符
+                          </Badge>
                         ) : null}
                         {truncatedCount > 0 ? (
-                          <span className="rounded-full border border-alertborder bg-alertbg px-2 py-0.5 text-[11px] font-semibold text-accent">
-                            ⚠️ 疑似截断 ({truncatedCount})
-                          </span>
+                          <Badge size="sm" tone="warning" pill>
+                            {`疑似截断 ${truncatedCount}`}
+                          </Badge>
                         ) : null}
                         {duplicateCount > 0 ? (
-                          <span className="rounded-full border border-line bg-warmbg px-2 py-0.5 text-[11px] font-medium text-warmtext">
-                            💡 同日重复菜品 ({duplicateCount})
-                          </span>
+                          <Badge size="sm" tone="info" pill>
+                            {`同日同名菜 ${duplicateCount}`}
+                          </Badge>
                         ) : null}
                         {item.warnings.length === 0 ? (
-                          <span className="text-[11px] text-muted">
-                            未检出明显异常，建议快速对照原图后发布
-                          </span>
+                          <Badge size="sm" tone="success" pill>
+                            结构校验通过
+                          </Badge>
                         ) : null}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
+                  <div className={styles.draftActions}>
+                    <Button
                       type="button"
+                      size="sm"
+                      variant={isSelected ? 'primary' : 'secondary'}
                       onClick={() => {
                         setSelectedDraftId(item.id);
-                        setLiveReviewState({ draftId: item.id, week: item.week });
+                        setLiveReviewState({
+                          draftId: item.id,
+                          week: item.week,
+                        });
                       }}
-                      className={`rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
-                        isSelected
-                          ? 'bg-accent text-white'
-                          : 'border border-line bg-card text-ink hover:border-accent'
-                      }`}
                     >
                       {isSelected ? '正在核对' : '打开核对'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deletingDraftId === item.id}
-                      onClick={() => void onDeleteDraft(item.id)}
-                      className="rounded-lg border border-line bg-card px-2.5 py-1.5 text-[12px] text-muted hover:border-accent hover:text-accent disabled:opacity-50"
-                    >
-                      {deletingDraftId === item.id ? '删除中…' : '丢弃'}
-                    </button>
+                    </Button>
+                    <ConfirmMorph
+                      tone="danger"
+                      label="丢弃草稿"
+                      icon={<Trash2 size={14} strokeWidth={1.75} />}
+                      prompt="确认丢弃这份草稿吗？"
+                      confirmLabel="确认丢弃"
+                      cancelLabel="保留"
+                      pendingLabel="正在删除"
+                      doneLabel="已丢弃"
+                      onConfirm={() => onDeleteDraft(item.id)}
+                    />
                   </div>
                 </div>
               );
@@ -379,47 +346,53 @@ export function AdminDraftsPanel({
         )}
       </section>
 
-      {/* Active Draft Review & Inline Editor */}
       {activeDraft ? (
-        <section className="space-y-3">
-          <div className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+        <section aria-label="草稿人工核对与发布" className={styles.reviewStack}>
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
               <div>
-                <h3 className="text-[15px] font-bold text-ink">
-                  草稿人工核对 · {activeDraft.targetWeekStart}
+                <h3 className={styles.sectionTitle}>
+                  草稿人工核对 ({activeDraft.targetWeekStart})
                 </h3>
-                <p className="text-[12px] text-muted">
-                  可逐格修改菜名、过敏替代、园方标注与截断标记；确认后将自动转存原图并发布到首页
+                <p className={styles.sectionDesc}>
+                  可逐格修改菜名、过敏替代与园方标注，确认无误后将自动转存原图并正式发布
                 </p>
               </div>
               {activeDraft.imageUrl ? (
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() =>
                     setLightboxImage({
                       url: activeDraft.imageUrl ?? '',
-                      title: `草稿原图对照 · ${activeDraft.targetWeekStart}`,
+                      title: `草稿原图对照 (${activeDraft.targetWeekStart})`,
                     })
                   }
-                  className="rounded-xl border border-accent bg-warmbg px-3 py-1.5 text-[13px] font-semibold text-warmtext hover:bg-accent hover:text-white"
                 >
-                  🔍 放大对照原图
-                </button>
+                  <ImageIcon
+                    size={15}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className={styles.buttonIcon}
+                  />
+                  放大对照原图
+                </Button>
               ) : null}
             </div>
 
             {activeWarnings.length > 0 ? (
-              <div className="mt-3 space-y-1.5">
+              <div className={styles.warningsStack}>
                 {activeWarnings.map((warning, idx) => {
-                  const meta = warningBadgeMeta(warning);
+                  const meta = warningMeta(warning);
                   return (
-                    <div
+                    <Alert
                       key={`${warning.type}-${warning.date ?? ''}-${idx}`}
-                      className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-[12px] ${meta.className}`}
+                      tone={meta.tone}
+                      title={meta.title}
                     >
-                      <span className="font-semibold">{meta.label}</span>
-                      <span>{warning.message}</span>
-                    </div>
+                      {warning.message}
+                    </Alert>
                   );
                 })}
               </div>
@@ -431,8 +404,6 @@ export function AdminDraftsPanel({
             initialMonday={activeDraft.targetWeekStart}
             initialWeek={activeDraft.week}
             publishedWeeks={publishedWeeks}
-            saving={publishingDraftId === activeDraft.id}
-            rollingBack={false}
             hideWeekSwitcher
             submitLabel="确认无误并发布"
             onDraftChange={(nextWeek) =>

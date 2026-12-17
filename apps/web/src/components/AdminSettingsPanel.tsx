@@ -1,11 +1,17 @@
 import { useState, type FormEvent } from 'react';
+import { ActionButton } from '@/components/arc/action-button/action-button';
+import { CopyButton } from '@/components/arc/copy-button/copy-button';
+import { Input } from '@/components/arc/input/input';
+import { NumberField } from '@/components/arc/number-field/number-field';
+import { Switch } from '@/components/arc/switch/switch';
+import { TagInput } from '@/components/arc/tag-input/tag-input';
 import type { PublicSettings } from '@kabu-menu/shared';
+import styles from './AdminSettingsPanel.module.css';
 
 interface AdminSettingsPanelProps {
   settings: PublicSettings;
   familyPassEnabled: boolean;
   familyShareUrl: string | null;
-  saving: boolean;
   onSave: (settings: PublicSettings) => Promise<void>;
 }
 
@@ -13,159 +19,115 @@ export function AdminSettingsPanel({
   settings,
   familyPassEnabled,
   familyShareUrl,
-  saving,
   onSave,
 }: AdminSettingsPanelProps) {
   const [siteTitle, setSiteTitle] = useState(settings.siteTitle);
   const [hideSchoolName, setHideSchoolName] = useState(settings.hideSchoolName);
   const [cutoffHour, setCutoffHour] = useState(settings.cutoffHour);
-  const [keywordsText, setKeywordsText] = useState(
-    settings.dislikeKeywords.join('、'),
-  );
-  const [copied, setCopied] = useState(false);
+  const [keywords, setKeywords] = useState<string[]>([
+    ...settings.dislikeKeywords,
+  ]);
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const keywords = Array.from(
-      new Set(
-        keywordsText
-          .split(/[,，、\s]+/)
-          .map((item) => item.trim())
-          .filter((item) => item.length > 0),
-      ),
+  const performSave = async () => {
+    const cleanedKeywords = Array.from(
+      new Set(keywords.map((item) => item.trim()).filter(Boolean)),
     ).slice(0, 30);
 
     await onSave({
-      siteTitle: siteTitle.trim(),
+      siteTitle: siteTitle.trim() || '宝宝每日食谱',
       hideSchoolName,
       cutoffHour: Math.max(0, Math.min(23, Math.trunc(cutoffHour))),
-      dislikeKeywords: keywords,
+      dislikeKeywords: cleanedKeywords,
     });
   };
 
-  const handleCopyShareLink = async () => {
-    if (!familyShareUrl) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(familyShareUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      window.prompt('请长按复制家庭免密分享链接：', familyShareUrl);
-    }
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void performSave();
   };
 
   return (
-    <div className="space-y-4">
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="space-y-4 rounded-2xl border border-line bg-card p-4 shadow-sm"
-      >
-        <h2 className="text-[16px] font-bold text-ink">站点与忌口雷达设置</h2>
-
+    <div className={styles.stack}>
+      <form onSubmit={handleSubmit} className={styles.section}>
         <div>
-          <label
-            htmlFor="settings-site-title"
-            className="mb-1 block text-[13px] font-medium text-ink"
-          >
-            站点标题（1–40 字）
-          </label>
-          <input
-            id="settings-site-title"
-            type="text"
-            maxLength={40}
-            required
-            value={siteTitle}
-            onChange={(e) => setSiteTitle(e.target.value)}
-            className="w-full rounded-xl border border-line bg-paper px-3 py-2 text-[15px] text-ink outline-none focus:border-accent"
-          />
+          <h2 className={styles.sectionTitle}>站点与忌口雷达设置</h2>
+          <p className={styles.sectionDesc}>
+            配置首页标题、放学智能切日时间与忌口高亮关键词
+          </p>
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5">
-          <div>
-            <p className="text-[14px] font-semibold text-ink">
+        <Input
+          label="站点标题"
+          maxLength={40}
+          required
+          value={siteTitle}
+          onChange={(e) => setSiteTitle(e.target.value)}
+          description="展示在首页顶部与手机桌面图标标题（1 至 40 字）"
+        />
+
+        <div className={styles.settingRow}>
+          <div className={styles.settingCopy}>
+            <p id="hide-school-title" className={styles.settingLabel}>
               公开页面隐藏幼儿园名称
             </p>
-            <p className="text-[12px] text-muted">
-              开启后，首页与公开 API 将自动脱敏 schoolName（推荐开启）
+            <p id="hide-school-desc" className={styles.settingHint}>
+              开启后，首页与公开接口会自动脱敏幼儿园名称，保护隐私
             </p>
           </div>
-          <input
-            type="checkbox"
+          <Switch
+            aria-labelledby="hide-school-title"
+            aria-describedby="hide-school-desc"
             checked={hideSchoolName}
-            onChange={(e) => setHideSchoolName(e.target.checked)}
-            className="h-5 w-5 accent-accent"
+            onCheckedChange={setHideSchoolName}
           />
         </div>
 
-        <div>
-          <label
-            htmlFor="settings-cutoff-hour"
-            className="mb-1 block text-[13px] font-medium text-ink"
-          >
-            放学自动切换明日食谱时间（Asia/Shanghai 整点，0–23）
-          </label>
-          <input
-            id="settings-cutoff-hour"
-            type="number"
-            min={0}
-            max={23}
-            value={cutoffHour}
-            onChange={(e) => setCutoffHour(Number(e.target.value))}
-            className="w-28 rounded-xl border border-line bg-paper px-3 py-2 font-mono text-[15px] text-ink outline-none focus:border-accent"
-          />
-          <span className="ml-2 text-[13px] text-muted">:00 自动切至明日预告</span>
-        </div>
+        <NumberField
+          label="放学切日整点"
+          value={cutoffHour}
+          onValueChange={setCutoffHour}
+          min={0}
+          max={23}
+          suffix=":00"
+          limitHint={false}
+          description="到达该北京时间整点后，首页自动切换到明日食谱预告"
+        />
 
-        <div>
-          <label
-            htmlFor="settings-dislike-keywords"
-            className="mb-1 block text-[13px] font-medium text-ink"
-          >
-            忌口雷达关键词（用逗号、顿号或空格分隔，最多 30 个）
-          </label>
-          <input
-            id="settings-dislike-keywords"
-            type="text"
-            value={keywordsText}
-            onChange={(e) => setKeywordsText(e.target.value)}
-            placeholder="菠萝、凤梨"
-            className="w-full rounded-xl border border-line bg-paper px-3 py-2 text-[14px] text-ink outline-none focus:border-accent"
+        <TagInput
+          label="忌口雷达关键词"
+          value={keywords}
+          onValueChange={(next) => setKeywords(next.slice(0, 30))}
+          placeholder="输入关键词后按回车添加，例如：菠萝"
+          description="自动扫描菜名与过敏替代菜（忽略园方健康标注），最多 30 个关键词"
+        />
+
+        <div className={styles.footerActions}>
+          <ActionButton
+            label="保存站点设置"
+            pendingLabel="正在保存"
+            successLabel="已保存设置"
+            onAction={performSave}
           />
         </div>
-
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full rounded-xl bg-accent px-4 py-2.5 text-[15px] font-semibold text-white transition-opacity disabled:opacity-50 sm:w-auto"
-        >
-          {saving ? '保存中…' : '保存站点设置'}
-        </button>
       </form>
 
       {familyPassEnabled && familyShareUrl ? (
-        <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-          <h2 className="text-[16px] font-bold text-ink">
-            家庭免密分享（FamilyPass）
-          </h2>
-          <p className="mt-1 text-[13px] text-muted">
-            家人点击一次此链接即可自动写入 365 天免密 Cookie 并清理网址参数，老人无需输入口令。
-          </p>
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <input
-              type="text"
-              readOnly
-              value={familyShareUrl}
-              className="flex-1 rounded-xl border border-line bg-paper px-3 py-2 font-mono text-[12px] text-ink"
-            />
-            <button
-              type="button"
-              onClick={() => void handleCopyShareLink()}
-              className="shrink-0 rounded-xl bg-warmbg px-4 py-2 text-[14px] font-semibold text-warmtext hover:bg-orange hover:text-white"
-            >
-              {copied ? '已复制链接 ✓' : '复制家庭免密分享链接'}
-            </button>
+        <section
+          aria-labelledby="family-pass-heading"
+          className={styles.section}
+        >
+          <div>
+            <h2 id="family-pass-heading" className={styles.sectionTitle}>
+              家庭免密分享链接
+            </h2>
+            <p className={styles.sectionDesc}>
+              家人点开一次此链接即可自动写入 365 天免密通行证并隐藏口令参数，长辈无需手动输密码
+            </p>
+          </div>
+
+          <div className={styles.shareBox}>
+            <code className={styles.shareUrl}>{familyShareUrl}</code>
+            <CopyButton value={familyShareUrl} label="复制家庭免密分享链接" />
           </div>
         </section>
       ) : null}

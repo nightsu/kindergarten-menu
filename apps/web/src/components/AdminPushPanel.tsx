@@ -1,17 +1,25 @@
+import { BellRing, Send } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { ActionButton } from '@/components/arc/action-button/action-button';
+import { Alert } from '@/components/arc/alert/alert';
+import { Badge } from '@/components/arc/badge/badge';
+import { Button } from '@/components/arc/button/button';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import { Switch } from '@/components/arc/switch/switch';
+import { TimePicker } from '@/components/arc/time-picker/time-picker';
 import type {
   PushChannelStatus,
   PushDeliveryLogEntry,
   PushDispatchResponse,
   PushSettings,
 } from '@kabu-menu/shared';
+import styles from './AdminPushPanel.module.css';
 
 interface AdminPushPanelProps {
   pushSettings: PushSettings;
   channelStatus: PushChannelStatus;
   recentLogs: PushDeliveryLogEntry[];
   familyPassEnabled: boolean;
-  saving: boolean;
   testing: boolean;
   lastTestResult: PushDispatchResponse | null;
   onSave: (settings: PushSettings) => Promise<void>;
@@ -27,7 +35,7 @@ const TRIGGER_LABELS: Record<PushDeliveryLogEntry['triggerType'], string> = {
 
 const CHANNEL_LABELS: Record<PushDeliveryLogEntry['channel'], string> = {
   bark: 'Bark (iPhone)',
-  wxpusher: 'WxPusher (微信)',
+  wxpusher: 'WxPusher',
 };
 
 export function AdminPushPanel({
@@ -35,7 +43,6 @@ export function AdminPushPanel({
   channelStatus,
   recentLogs,
   familyPassEnabled,
-  saving,
   testing,
   lastTestResult,
   onSave,
@@ -61,8 +68,7 @@ export function AdminPushPanel({
     pushSettings.includeFamilyPassInLinks,
   );
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const performSave = async () => {
     await onSave({
       dailyPushEnabled,
       dailyPushTime,
@@ -74,295 +80,298 @@ export function AdminPushPanel({
     });
   };
 
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void performSave();
+  };
+
+  const testTone = lastTestResult
+    ? lastTestResult.results.some((r) => !r.ok && !r.skipped)
+      ? 'danger'
+      : 'success'
+    : 'info';
+
   return (
-    <div className="space-y-4">
-      {/* Masked Channel Readiness Cards */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <h2 className="text-[16px] font-bold text-ink">
-          推送通道就绪状态（凭据仅从 .env 读取，脱敏展示）
-        </h2>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-line bg-paper p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[14px] font-semibold text-ink">
-                Bark（iPhone 锁屏推送）
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                  channelStatus.bark.configured
-                    ? 'bg-warmbg text-warmtext'
-                    : 'border border-line bg-card text-muted'
-                }`}
+    <div className={styles.stack}>
+      <section aria-labelledby="push-readiness-heading" className={styles.section}>
+        <div>
+          <h2 id="push-readiness-heading" className={styles.sectionTitle}>
+            推送通道就绪状态
+          </h2>
+          <p className={styles.sectionDesc}>
+            通道凭据仅从服务器 .env 文件读取，页面全程脱敏展示
+          </p>
+        </div>
+
+        <div className={styles.channelGrid}>
+          <div className={styles.channelCard}>
+            <div className={styles.channelHeader}>
+              <span className={styles.channelName}>Bark (iPhone 锁屏推送)</span>
+              <Badge
+                tone={channelStatus.bark.configured ? 'success' : 'neutral'}
+                dot
+                pill
               >
                 {channelStatus.bark.configured ? '已配置' : '未配置'}
-              </span>
+              </Badge>
             </div>
             {channelStatus.bark.configured ? (
-              <div className="mt-1.5 space-y-1 text-[12px] text-muted">
-                <p>
-                  已配置 {channelStatus.bark.deviceCount} 台 iPhone 设备：
-                  <span className="font-mono text-ink">
-                    {channelStatus.bark.maskedKeys.join('、')}
+              <div className={styles.metaList}>
+                <span>
+                  设备数量：
+                  <span className={styles.mono}>
+                    {channelStatus.bark.deviceCount} 台 (
+                    {channelStatus.bark.maskedKeys.join(', ')})
                   </span>
-                </p>
-                <p className="truncate font-mono text-[11px]">
-                  服务：{channelStatus.bark.serverUrl}
-                </p>
-                <p>
+                </span>
+                <span>
+                  服务器：
+                  <span className={styles.mono}>
+                    {channelStatus.bark.serverUrl}
+                  </span>
+                </span>
+                <span>
                   周日管理员提醒：
                   {channelStatus.bark.adminReminderReady
-                    ? `就绪（${channelStatus.bark.maskedAdminKeys.join('、')}）`
-                    : '未配置'}
-                </p>
+                    ? '已就绪'
+                    : '未配置 BARK_ADMIN_KEYS'}
+                </span>
               </div>
             ) : (
-              <p className="mt-1.5 text-[12px] text-muted">
-                未在 .env 配置 BARK_DEVICE_KEYS
+              <p className={styles.rowDesc}>
+                尚未在服务器 .env 中配置 BARK_DEVICE_KEYS
               </p>
             )}
           </div>
 
-          <div className="rounded-xl border border-line bg-paper p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[14px] font-semibold text-ink">
-                WxPusher（微信主题群发）
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                  channelStatus.wxpusher.configured
-                    ? 'bg-warmbg text-warmtext'
-                    : 'border border-line bg-card text-muted'
-                }`}
+          <div className={styles.channelCard}>
+            <div className={styles.channelHeader}>
+              <span className={styles.channelName}>WxPusher (多端客户端群发)</span>
+              <Badge
+                tone={channelStatus.wxpusher.configured ? 'success' : 'neutral'}
+                dot
+                pill
               >
                 {channelStatus.wxpusher.configured ? '已配置' : '未配置'}
-              </span>
+              </Badge>
             </div>
             {channelStatus.wxpusher.configured ? (
-              <div className="mt-1.5 space-y-1 text-[12px] text-muted">
-                <p>
+              <div className={styles.metaList}>
+                <span>
                   AppToken：
-                  <span className="font-mono text-ink">
+                  <span className={styles.mono}>
                     {channelStatus.wxpusher.maskedAppToken}
                   </span>
-                </p>
-                <p>
+                </span>
+                <span>
                   Topic IDs：
-                  <span className="font-mono text-ink">
+                  <span className={styles.mono}>
                     {channelStatus.wxpusher.topicIds.join(', ')}
                   </span>
-                </p>
+                </span>
               </div>
             ) : (
-              <p className="mt-1.5 text-[12px] text-muted">
-                未在 .env 配置 WXPUSHER_APP_TOKEN / WXPUSHER_TOPIC_IDS
+              <p className={styles.rowDesc}>
+                尚未在服务器 .env 中配置 WXPUSHER_APP_TOKEN 与 WXPUSHER_TOPIC_IDS
               </p>
             )}
           </div>
         </div>
+
         {channelStatus.publicBaseUrl ? (
-          <p className="mt-2.5 text-[12px] text-muted">
-            推送跳转域名：
-            <span className="font-mono text-ink">
-              {channelStatus.publicBaseUrl}
-            </span>
+          <p className={styles.rowDesc}>
+            推送通知深链域名：
+            <span className={styles.mono}> {channelStatus.publicBaseUrl}</span>
           </p>
         ) : (
-          <p className="mt-2.5 text-[12px] text-muted">
-            提示：建议在 .env 配置 PUBLIC_BASE_URL 以确保定时推送包含完整可点击链接。
-          </p>
+          <Alert tone="warning" title="未配置推送深链域名">
+            建议在服务器 .env 中设置 PUBLIC_BASE_URL，确保点击锁屏通知可直接打开食谱网页。
+          </Alert>
         )}
       </section>
 
-      {/* Schedule & Toggle Settings */}
-      <form
-        onSubmit={(e) => void handleSubmit(e)}
-        className="space-y-3.5 rounded-2xl border border-line bg-card p-4 shadow-sm"
-      >
-        <h2 className="text-[16px] font-bold text-ink">
-          定时推送策略（Asia/Shanghai）
-        </h2>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5">
-          <div>
-            <p className="text-[14px] font-semibold text-ink">
-              每日晚间明日食谱预告
-            </p>
-            <p className="text-[12px] text-muted">
-              仅当明日有已发布食谱时发送，周五/周六及节假日前夜自动静默跳过
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <input
-              type="time"
-              aria-label="每日推送时间"
-              value={dailyPushTime}
-              onChange={(e) => setDailyPushTime(e.target.value)}
-              className="rounded-lg border border-line bg-card px-2.5 py-1 font-mono text-[14px] text-ink outline-none focus:border-accent"
-            />
-            <input
-              type="checkbox"
-              checked={dailyPushEnabled}
-              onChange={(e) => setDailyPushEnabled(e.target.checked)}
-              className="h-5 w-5 accent-accent"
-            />
-          </div>
+      <form onSubmit={handleSubmit} className={styles.section}>
+        <div>
+          <h2 className={styles.sectionTitle}>定时推送策略 (北京时间)</h2>
+          <p className={styles.sectionDesc}>
+            仅在明日有已发布食谱时推送，周五、周六及法定节假日前夜会自动静默跳过
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-line bg-paper px-3.5 py-2.5">
-            <span className="text-[14px] font-medium text-ink">
-              启用 Bark 推送
-            </span>
-            <input
-              type="checkbox"
-              checked={barkEnabled}
-              onChange={(e) => setBarkEnabled(e.target.checked)}
-              className="h-5 w-5 accent-accent"
-            />
-          </label>
-          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-line bg-paper px-3.5 py-2.5">
-            <span className="text-[14px] font-medium text-ink">
-              启用 WxPusher 推送
-            </span>
-            <input
-              type="checkbox"
-              checked={wxpusherEnabled}
-              onChange={(e) => setWxpusherEnabled(e.target.checked)}
-              className="h-5 w-5 accent-accent"
-            />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5">
-          <div>
-            <p className="text-[14px] font-semibold text-ink">
-              周日缺菜单管理员提醒（仅 Bark）
-            </p>
-            <p className="text-[12px] text-muted">
-              若周日晚仍未发布下周一食谱，仅向管理员 Bark 发送上传提醒
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <input
-              type="time"
-              aria-label="周日提醒时间"
-              value={sundayReminderTime}
-              onChange={(e) => setSundayReminderTime(e.target.value)}
-              className="rounded-lg border border-line bg-card px-2.5 py-1 font-mono text-[14px] text-ink outline-none focus:border-accent"
-            />
-            <input
-              type="checkbox"
-              checked={sundayReminderEnabled}
-              onChange={(e) => setSundayReminderEnabled(e.target.checked)}
-              className="h-5 w-5 accent-accent"
-            />
-          </div>
-        </div>
-
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3.5 py-2.5">
-          <div>
-            <p className="text-[14px] font-semibold text-ink">
-              推送链接携带家庭免密参数（&amp;k=）
-            </p>
-            <p className="text-[12px] text-muted">
-              {familyPassEnabled
-                ? '开启后，家人点击推送通知即可自动写入免密 Cookie 无需输入口令'
-                : '当前未启用 FAMILY_PASSCODE，此开关暂不生效'}
-            </p>
-          </div>
-          <input
-            type="checkbox"
-            checked={includeFamilyPassInLinks}
-            onChange={(e) => setIncludeFamilyPassInLinks(e.target.checked)}
-            className="h-5 w-5 accent-accent"
+        <div className={styles.timeGrid}>
+          <TimePicker
+            label="每日明日食谱预告时间"
+            value={dailyPushTime}
+            onChange={setDailyPushTime}
+            minuteStep={15}
+            format="24h"
+            description="推荐设为放学后 18:00"
           />
-        </label>
+          <TimePicker
+            label="周日缺菜单提醒时间"
+            value={sundayReminderTime}
+            onChange={setSundayReminderTime}
+            minuteStep={15}
+            format="24h"
+            description="周日晚若未上传下周食谱则提醒管理员"
+          />
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 pt-1">
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-xl bg-accent px-4 py-2.5 text-[14px] font-semibold text-white transition-opacity disabled:opacity-50"
-          >
-            {saving ? '保存中…' : '保存推送设置'}
-          </button>
-          <button
+        <div className={styles.group}>
+          <div className={styles.row}>
+            <div className={styles.rowCopy}>
+              <p id="sw-daily-push" className={styles.rowTitle}>
+                启用每日晚间明日食谱预告
+              </p>
+              <p id="sw-daily-push-desc" className={styles.rowDesc}>
+                每天按设定时间自动汇总明日五餐、今日已吃午晚餐与忌口预警
+              </p>
+            </div>
+            <Switch
+              aria-labelledby="sw-daily-push"
+              aria-describedby="sw-daily-push-desc"
+              checked={dailyPushEnabled}
+              onCheckedChange={setDailyPushEnabled}
+            />
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.rowCopy}>
+              <p id="sw-bark" className={styles.rowTitle}>
+                启用 Bark 通道
+              </p>
+              <p className={styles.rowDesc}>向已配置的 iPhone 设备发送锁屏通知</p>
+            </div>
+            <Switch
+              aria-labelledby="sw-bark"
+              checked={barkEnabled}
+              onCheckedChange={setBarkEnabled}
+            />
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.rowCopy}>
+              <p id="sw-wxpusher" className={styles.rowTitle}>
+                启用 WxPusher 通道
+              </p>
+              <p className={styles.rowDesc}>向已关注的主题订阅者群发排版卡片</p>
+            </div>
+            <Switch
+              aria-labelledby="sw-wxpusher"
+              checked={wxpusherEnabled}
+              onCheckedChange={setWxpusherEnabled}
+            />
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.rowCopy}>
+              <p id="sw-sunday" className={styles.rowTitle}>
+                启用周日缺菜单管理员提醒
+              </p>
+              <p className={styles.rowDesc}>
+                仅发给 BARK_ADMIN_KEYS，不会打扰家里老人
+              </p>
+            </div>
+            <Switch
+              aria-labelledby="sw-sunday"
+              checked={sundayReminderEnabled}
+              onCheckedChange={setSundayReminderEnabled}
+            />
+          </div>
+
+          <div className={styles.row}>
+            <div className={styles.rowCopy}>
+              <p id="sw-family-link" className={styles.rowTitle}>
+                推送链接自动附带家庭免密参数
+              </p>
+              <p className={styles.rowDesc}>
+                {familyPassEnabled
+                  ? '家人点击推送通知即可自动获得 365 天免密通行证'
+                  : '当前未设置 FAMILY_PASSCODE，此开关暂不生效'}
+              </p>
+            </div>
+            <Switch
+              aria-labelledby="sw-family-link"
+              checked={includeFamilyPassInLinks}
+              onCheckedChange={setIncludeFamilyPassInLinks}
+            />
+          </div>
+        </div>
+
+        <div className={styles.actions}>
+          <ActionButton
+            label="保存推送设置"
+            pendingLabel="正在保存"
+            successLabel="已保存推送设置"
+            onAction={performSave}
+          />
+          <Button
             type="button"
-            disabled={testing}
+            variant="secondary"
+            loading={testing}
             onClick={() => void onSendTest()}
-            className="rounded-xl border border-line bg-warmbg px-4 py-2.5 text-[14px] font-semibold text-warmtext hover:bg-orange hover:text-white disabled:opacity-50"
           >
-            {testing ? '发送中…' : '🔔 立即发送测试推送'}
-          </button>
+            <Send
+              size={15}
+              strokeWidth={1.75}
+              aria-hidden="true"
+              className={styles.buttonIcon}
+            />
+            发送测试推送
+          </Button>
         </div>
 
         {lastTestResult ? (
-          <div className="rounded-xl border border-line bg-paper p-3 text-[13px]">
-            <p className="font-semibold text-ink">
-              测试推送结果
-              {lastTestResult.targetDate ? `（${lastTestResult.targetDate}）` : ''}
-            </p>
-            <ul className="mt-1.5 space-y-1">
-              {lastTestResult.results.map((item) => (
-                <li
-                  key={item.channel}
-                  className={
-                    item.ok
-                      ? 'text-warmtext'
-                      : item.skipped
-                        ? 'text-muted'
-                        : 'text-accent'
-                  }
-                >
-                  {CHANNEL_LABELS[item.channel]}：
-                  {item.ok ? '成功' : item.skipped ? '跳过' : '失败'} —{' '}
-                  {item.detail}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <Alert
+            tone={testTone}
+            title={`测试推送结果${lastTestResult.targetDate ? ` (${lastTestResult.targetDate})` : ''}`}
+          >
+            {lastTestResult.results
+              .map(
+                (item) =>
+                  `${CHANNEL_LABELS[item.channel]}：${item.ok ? '成功' : item.skipped ? '已跳过' : '失败'} (${item.detail})`,
+              )
+              .join('；')}
+          </Alert>
         ) : null}
       </form>
 
-      {/* Recent Push Delivery Logs */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <h2 className="text-[16px] font-bold text-ink">
-          最近推送记录（最近 10 条）
-        </h2>
+      <section aria-labelledby="push-logs-heading" className={styles.section}>
+        <div>
+          <h2 id="push-logs-heading" className={styles.sectionTitle}>
+            最近推送记录
+          </h2>
+          <p className={styles.sectionDesc}>保留最近 10 条投递记录（不含敏感凭据）</p>
+        </div>
+
         {recentLogs.length === 0 ? (
-          <p className="mt-2 text-[13px] text-muted">暂无推送记录</p>
+          <EmptyState
+            icon={<BellRing size={22} strokeWidth={1.75} />}
+            title="暂无推送记录"
+            description="点击上方的「发送测试推送」，即可验证手机锁屏与卡片通知是否畅通。"
+          />
         ) : (
-          <ul className="mt-2.5 divide-y divide-line text-[13px]">
+          <ul className={styles.logList}>
             {recentLogs.map((log) => (
-              <li
-                key={log.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono font-semibold text-ink">
-                      {log.targetDate}
-                    </span>
-                    <span className="rounded bg-paper px-1.5 py-0.5 text-[11px] text-muted">
+              <li key={log.id} className={styles.logItem}>
+                <div>
+                  <div className={styles.logMeta}>
+                    <span className={styles.mono}>{log.targetDate}</span>
+                    <Badge size="sm" tone="neutral">
                       {CHANNEL_LABELS[log.channel]}
-                    </span>
-                    <span className="text-[12px] text-muted">
-                      {TRIGGER_LABELS[log.triggerType]}
-                    </span>
+                    </Badge>
+                    <span>{TRIGGER_LABELS[log.triggerType]}</span>
                   </div>
                   {log.detail ? (
-                    <p className="text-[12px] text-muted">{log.detail}</p>
+                    <p className={styles.logDetail}>{log.detail}</p>
                   ) : null}
                 </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    log.status === 'sent'
-                      ? 'bg-warmbg text-warmtext'
-                      : 'border border-alertborder bg-alertbg text-accent'
-                  }`}
+                <Badge
+                  tone={log.status === 'sent' ? 'success' : 'danger'}
+                  pill
                 >
                   {log.status === 'sent' ? '已发送' : '失败'}
-                </span>
+                </Badge>
               </li>
             ))}
           </ul>

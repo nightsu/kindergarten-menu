@@ -1,7 +1,14 @@
 import { useState, type FormEvent } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { Button } from '@/components/arc/button/button';
+import { PasswordField } from '@/components/arc/password-field/password-field';
+import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
 import type { ComplianceConfig } from '@kabu-menu/shared';
-import { ComplianceFooter } from './ComplianceFooter.js';
 import { submitFamilyPasscode } from '../lib/api.js';
+import { useAppTheme } from '../lib/theme.js';
+import { ComplianceFooter } from './ComplianceFooter.js';
+import { PixelRobotMark } from './PixelRobotMark.js';
+import styles from './FamilyPassGate.module.css';
 
 interface FamilyPassGateProps {
   compliance: ComplianceConfig;
@@ -12,6 +19,7 @@ export function FamilyPassGate({
   compliance,
   onUnlocked,
 }: FamilyPassGateProps) {
+  const { theme, setTheme } = useAppTheme();
   const [passcode, setPasscode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +28,7 @@ export function FamilyPassGate({
     e.preventDefault();
     const trimmed = passcode.trim();
     if (!trimmed) {
-      setError('请输入家庭访问口令');
+      setError('请输入家庭访问口令后再解锁');
       return;
     }
     setSubmitting(true);
@@ -29,61 +37,61 @@ export function FamilyPassGate({
       await submitFamilyPasscode(trimmed);
       onUnlocked();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '口令验证失败，请重试');
+      setError(err instanceof Error ? err.message : '口令验证失败，请核对后重试');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[560px] flex-col justify-between px-4 py-8">
-      <div className="my-auto rounded-2xl border border-line bg-card p-6 shadow-sm">
-        <div className="mb-4 flex items-center gap-2.5">
-          <span className="kabu-orange" aria-hidden="true" />
-          <div>
-            <h1 className="text-[20px] font-bold tracking-tight text-ink">
-              宝宝每日食谱
-            </h1>
-            <p className="text-[13px] text-muted">
-              请输入家庭访问口令查看宝宝食谱
-            </p>
+    <div className={styles.shell}>
+      <main className={styles.card}>
+        <div className={styles.header}>
+          <div className={styles.brand}>
+            <PixelRobotMark size={36} />
+            <div>
+              <h1 className={styles.title}>宝宝每日食谱</h1>
+              <p className={styles.subtitle}>输入家庭访问口令查看本周菜单</p>
+            </div>
           </div>
+          <ThemeSwitch
+            theme={theme}
+            iconOnly
+            label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+            onThemeChange={(next) => {
+              if (!document.startViewTransition) {
+                setTheme(next);
+                return;
+              }
+              document.startViewTransition(() => setTheme(next));
+            }}
+          />
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-          <div>
-            <label
-              htmlFor="family-passcode-input"
-              className="mb-1.5 block text-[14px] font-medium text-ink"
-            >
-              家庭访问口令
-            </label>
-            <input
-              id="family-passcode-input"
-              type="password"
-              autoComplete="current-password"
-              value={passcode}
-              onChange={(e) => setPasscode(e.target.value)}
-              placeholder="输入口令或点击群内专属免密链接"
-              className="w-full rounded-xl border border-line bg-paper px-3.5 py-2.5 text-[16px] text-ink outline-none focus:border-accent"
-            />
-          </div>
+        <form onSubmit={(e) => void handleSubmit(e)} className={styles.form}>
+          <PasswordField
+            label="家庭访问口令"
+            autoComplete="current-password"
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
+            placeholder="输入口令，或直接点群内专属免密链接"
+            messages={{
+              showPassword: '显示口令',
+              hidePassword: '隐藏口令',
+            }}
+          />
 
           {error ? (
-            <p className="rounded-lg border border-alertborder bg-alertbg px-3 py-2 text-[13px] font-medium text-accent">
+            <Alert tone="danger" title="无法解锁">
               {error}
-            </p>
+            </Alert>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-xl bg-accent px-4 py-2.5 text-[15px] font-semibold text-white transition-opacity disabled:opacity-50"
-          >
-            {submitting ? '正在验证…' : '解锁查看食谱'}
-          </button>
+          <Button type="submit" size="lg" loading={submitting}>
+            解锁查看食谱
+          </Button>
         </form>
-      </div>
+      </main>
 
       <ComplianceFooter compliance={compliance} />
     </div>

@@ -1,4 +1,19 @@
+import { ClipboardPaste, History, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ActionButton } from '@/components/arc/action-button/action-button';
+import { Badge } from '@/components/arc/badge/badge';
+import { Button } from '@/components/arc/button/button';
+import { Checkbox } from '@/components/arc/checkbox/checkbox';
+import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph';
+import { DatePicker } from '@/components/arc/date-picker/date-picker';
+import { Input } from '@/components/arc/input/input';
+import SegmentedControl from '@/components/arc/segmented-control/segmented-control';
+import { Switch } from '@/components/arc/switch/switch';
+import { Textarea } from '@/components/arc/textarea/textarea';
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@/components/arc/toggle-group/toggle-group';
 import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
@@ -12,14 +27,17 @@ import {
   type MenuDay,
   type MenuWeek,
 } from '@kabu-menu/shared';
+import {
+  calendarDateToLocalDate,
+  localDateToCalendarDate,
+} from '../lib/date-picker-adapter.js';
 import { formatShortMonthDay, formatWeekdayCn } from '../lib/url.js';
+import styles from './AdminWeekEditor.module.css';
 
 interface WeekEditorProps {
   initialMonday: string;
   initialWeek?: MenuWeek;
   publishedWeeks: AdminWeekResponse[];
-  saving: boolean;
-  rollingBack: boolean;
   submitLabel?: string;
   hideWeekSwitcher?: boolean;
   onDraftChange?: (week: MenuWeek) => void;
@@ -62,10 +80,6 @@ function createBlankWeek(weekStart: string): MenuWeek {
   };
 }
 
-/**
- * Quick line parser for convenient multiline paste:
- *   "菠萝咕咾肉（番茄炒肉丝）[健脾]" -> name, allergyAlt, note
- */
 function parseQuickDishLine(rawLine: string): DishItem | null {
   let text = rawLine.trim();
   if (!text) {
@@ -86,7 +100,6 @@ function parseQuickDishLine(rawLine: string): DishItem | null {
     text = text.slice(0, altMatch.index).trim();
   }
 
-  // Strip any stray brackets from name to keep DishItemSchema happy
   const cleanName = text.replace(/[()（）]/g, '').trim();
   if (!cleanName) {
     return null;
@@ -138,8 +151,6 @@ export function AdminWeekEditor({
   initialMonday,
   initialWeek,
   publishedWeeks,
-  saving,
-  rollingBack,
   submitLabel,
   hideWeekSwitcher = false,
   onDraftChange,
@@ -157,9 +168,11 @@ export function AdminWeekEditor({
         ? cloneWeek(initialExisting.week)
         : createBlankWeek(initialMonday),
   );
+
   useEffect(() => {
     onDraftChange?.(draft);
   }, [draft, onDraftChange]);
+
   const [activeDayDate, setActiveDayDate] = useState<string>(
     () => draft.days[0]?.date ?? initialMonday,
   );
@@ -175,7 +188,6 @@ export function AdminWeekEditor({
     }
     const monday = getMondayOfWeek(rawDate);
     if (hideWeekSwitcher) {
-      // In draft review mode, re-anchor existing draft days onto the newly picked Monday
       const reanchoredDays = draft.days.map((day) => {
         const nextDate = addDays(monday, day.weekday - 1);
         return {
@@ -201,18 +213,22 @@ export function AdminWeekEditor({
     setQuickPasteText('');
   };
 
-  const toggleDayOffset = (offset: number) => {
-    const targetDate = addDays(draft.weekStart, offset);
-    const exists = draft.days.some((d) => d.date === targetDate);
-    if (exists && draft.days.length <= 1) {
+  const handleOpenDaysChange = (selectedDates: string[]) => {
+    if (selectedDates.length === 0) {
       return;
     }
+    const desired = new Set(selectedDates);
+    const nextDays = [0, 1, 2, 3, 4, 5, 6]
+      .map((offset) => addDays(draft.weekStart, offset))
+      .filter((date) => desired.has(date))
+      .map((date) => {
+        const existing = draft.days.find((d) => d.date === date);
+        return existing ?? createEmptyDay(date);
+      });
 
-    const nextDays = exists
-      ? draft.days.filter((d) => d.date !== targetDate)
-      : [...draft.days, createEmptyDay(targetDate)].sort((a, b) =>
-          a.date.localeCompare(b.date),
-        );
+    if (nextDays.length === 0) {
+      return;
+    }
 
     const lastDate = nextDays[nextDays.length - 1]?.date ?? draft.weekStart;
     setDraft({
@@ -221,10 +237,8 @@ export function AdminWeekEditor({
       days: nextDays,
     });
 
-    if (exists && activeDayDate === targetDate) {
+    if (!nextDays.some((d) => d.date === activeDayDate)) {
       setActiveDayDate(nextDays[0]?.date ?? draft.weekStart);
-    } else if (!exists) {
-      setActiveDayDate(targetDate);
     }
   };
 
@@ -245,10 +259,10 @@ export function AdminWeekEditor({
     }));
   };
 
-  const toggleMealSlot = (slot: MealSlot) => {
+  const setMealServed = (slot: MealSlot, served: boolean) => {
     updateActiveDayMeals((meals) => ({
       ...meals,
-      [slot]: meals[slot] === null ? [] : null,
+      [slot]: served ? (meals[slot] ?? []) : null,
     }));
   };
 
@@ -317,8 +331,7 @@ export function AdminWeekEditor({
     setQuickPasteText('');
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const performSave = async () => {
     const cleaned: MenuWeek = {
       ...draft,
       headerDateText: draft.headerDateText?.trim() || null,
@@ -339,332 +352,304 @@ export function AdminWeekEditor({
     setPushImmediately(false);
   };
 
-  const handleRollbackClick = async () => {
-    if (!onRollback) {
-      return;
-    }
-    await onRollback(draft.weekStart);
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void performSave();
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-      {/* Week Selector & Revision Status */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <label
-              htmlFor="admin-week-start"
-              className="text-[14px] font-semibold text-ink"
-            >
-              目标周（周一）
-            </label>
-            <input
-              id="admin-week-start"
-              type="date"
-              value={draft.weekStart}
-              onChange={(e) => selectMonday(e.target.value)}
-              className="rounded-lg border border-line bg-paper px-2.5 py-1.5 font-mono text-[14px] text-ink outline-none focus:border-accent"
+    <form onSubmit={handleSubmit} className={styles.form}>
+      <section aria-label="周食谱元信息" className={styles.section}>
+        <div className={styles.topBar}>
+          <div className={styles.datePickerWrap}>
+            <DatePicker
+              label="目标周 (自动对齐周一)"
+              locale="zh-CN"
+              showToday
+              value={calendarDateToLocalDate(draft.weekStart)}
+              onChange={(picked) => {
+                if (picked) {
+                  selectMonday(localDateToCalendarDate(picked));
+                }
+              }}
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            {currentPublished ? (
-              <span className="rounded-full bg-warmbg px-2.5 py-1 font-mono text-[12px] font-semibold text-warmtext">
-                已发布 v{currentPublished.revision}
-              </span>
-            ) : (
-              <span className="rounded-full border border-line bg-paper px-2.5 py-1 text-[12px] text-muted">
-                新建周食谱
-              </span>
-            )}
+          <div className={styles.statusActions}>
+            <Badge
+              tone={currentPublished ? 'success' : 'neutral'}
+              dot={Boolean(currentPublished)}
+              pill
+            >
+              {currentPublished
+                ? `已发布 v${currentPublished.revision}`
+                : '新建周食谱'}
+            </Badge>
 
-            {!hideWeekSwitcher && onRollback && currentPublished?.hasPreviousRevision ? (
-              <button
-                type="button"
-                disabled={rollingBack || saving}
-                onClick={() => void handleRollbackClick()}
-                className="rounded-full border border-alertborder bg-alertbg px-3 py-1 text-[12px] font-semibold text-accent hover:bg-accent hover:text-white disabled:opacity-50"
-              >
-                {rollingBack
-                  ? '回滚中…'
-                  : `回滚到上一版本 (v${currentPublished.previousRevision?.revision ?? ''})`}
-              </button>
+            {!hideWeekSwitcher &&
+            onRollback &&
+            currentPublished?.hasPreviousRevision ? (
+              <ConfirmMorph
+                tone="neutral"
+                label={`回滚到上一版本 (v${currentPublished.previousRevision?.revision ?? ''})`}
+                icon={<History size={15} strokeWidth={1.75} />}
+                prompt={`确认回滚到 v${currentPublished.previousRevision?.revision ?? ''} 吗？`}
+                confirmLabel="确认回滚"
+                cancelLabel="取消"
+                pendingLabel="正在回滚"
+                doneLabel="已回滚"
+                onConfirm={() => onRollback(draft.weekStart)}
+              />
             ) : null}
           </div>
         </div>
 
         {!hideWeekSwitcher && publishedWeeks.length > 0 ? (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <span className="text-[12px] text-muted">已发布周：</span>
+          <div className={styles.weekList}>
+            <span className={styles.weekLabel}>快速切换已发布周：</span>
             {publishedWeeks.map((w) => (
-              <button
+              <Button
                 key={w.week.weekStart}
                 type="button"
+                size="sm"
+                variant={
+                  w.week.weekStart === draft.weekStart ? 'primary' : 'secondary'
+                }
                 onClick={() => selectMonday(w.week.weekStart)}
-                className={`rounded-full px-2.5 py-1 font-mono text-[12px] font-medium ${
-                  w.week.weekStart === draft.weekStart
-                    ? 'bg-accent text-white'
-                    : 'border border-line bg-paper text-ink hover:border-accent'
-                }`}
               >
-                {w.week.weekStart} (v{w.revision})
-              </button>
+                {`${w.week.weekStart} (v${w.revision})`}
+              </Button>
             ))}
           </div>
         ) : null}
 
-        {/* Optional Metadata */}
-        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="admin-school-name"
-              className="mb-1 block text-[12px] font-medium text-muted"
-            >
-              幼儿园名称（可选，公开页默认隐藏）
-            </label>
-            <input
-              id="admin-school-name"
-              type="text"
-              maxLength={60}
-              value={draft.schoolName ?? ''}
-              onChange={(e) =>
-                setDraft({ ...draft, schoolName: e.target.value || null })
-              }
-              placeholder="如：阳光森林幼儿园"
-              className="w-full rounded-lg border border-line bg-paper px-3 py-1.5 text-[14px] text-ink outline-none focus:border-accent"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="admin-header-date"
-              className="mb-1 block text-[12px] font-medium text-muted"
-            >
-              表头日期标注（可选）
-            </label>
-            <input
-              id="admin-header-date"
-              type="text"
-              maxLength={80}
-              value={draft.headerDateText ?? ''}
-              onChange={(e) =>
-                setDraft({ ...draft, headerDateText: e.target.value || null })
-              }
-              placeholder="如：2026年12月21日-12月25日"
-              className="w-full rounded-lg border border-line bg-paper px-3 py-1.5 text-[14px] text-ink outline-none focus:border-accent"
-            />
-          </div>
+        <div className={styles.metaGrid}>
+          <Input
+            label="幼儿园名称 (可选，公开页默认脱敏隐藏)"
+            maxLength={60}
+            value={draft.schoolName ?? ''}
+            onChange={(e) =>
+              setDraft({ ...draft, schoolName: e.target.value || null })
+            }
+            placeholder="例如：阳光森林幼儿园"
+          />
+          <Input
+            label="原图表头日期标注 (可选)"
+            maxLength={80}
+            value={draft.headerDateText ?? ''}
+            onChange={(e) =>
+              setDraft({ ...draft, headerDateText: e.target.value || null })
+            }
+            placeholder="例如：2026.12.21 - 2026.12.25"
+          />
         </div>
 
-        {/* Elastic 1-7 Days Toggle */}
-        <div className="mt-3">
-          <p className="mb-1.5 text-[12px] font-medium text-muted">
-            本周开园日期（弹性 1–7 天，支持节假日短周与周六/周日调休）：
+        <div className={styles.toggleBlock}>
+          <p className={styles.blockLabel}>本周开园日期 (弹性 1 至 7 天)</p>
+          <p className={styles.blockHint}>
+            点击切换开园日，支持法定节假日短周与周六、周日调休
           </p>
-          <div className="grid grid-cols-7 gap-1.5">
-            {[0, 1, 2, 3, 4, 5, 6].map((offset) => {
-              const date = addDays(draft.weekStart, offset);
-              const enabled = draft.days.some((d) => d.date === date);
-              return (
-                <button
-                  key={date}
-                  type="button"
-                  onClick={() => toggleDayOffset(offset)}
-                  className={`flex flex-col items-center rounded-xl border px-1 py-1.5 text-center text-[12px] transition-colors ${
-                    enabled
-                      ? 'border-accent bg-warmbg font-semibold text-warmtext'
-                      : 'border-line bg-paper text-muted opacity-60'
-                  }`}
-                >
-                  <span>{formatWeekdayCn(offset + 1)}</span>
-                  <span className="font-mono text-[11px]">
-                    {formatShortMonthDay(date)}
-                  </span>
-                </button>
-              );
-            })}
+          <div className={styles.toggleRow}>
+            <ToggleGroup
+              type="multiple"
+              label="本周开园日期"
+              value={draft.days.map((d) => d.date)}
+              onValueChange={handleOpenDaysChange}
+            >
+              {[0, 1, 2, 3, 4, 5, 6].map((offset) => {
+                const date = addDays(draft.weekStart, offset);
+                return (
+                  <ToggleGroupItem
+                    key={date}
+                    value={date}
+                    label={`${formatWeekdayCn(offset + 1)} ${formatShortMonthDay(date)}`}
+                  >
+                    {`${formatWeekdayCn(offset + 1)} ${formatShortMonthDay(date)}`}
+                  </ToggleGroupItem>
+                );
+              })}
+            </ToggleGroup>
           </div>
         </div>
       </section>
 
-      {/* Active Day Selector & 5 MealSlot Editors */}
-      <section className="rounded-2xl border border-line bg-card p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center gap-1.5">
-          {draft.days.map((day) => (
-            <button
-              key={day.date}
-              type="button"
-              onClick={() => {
-                setActiveDayDate(day.date);
-                setQuickPasteSlot(null);
-              }}
-              className={`rounded-xl px-3 py-1.5 text-[13px] font-semibold ${
-                day.date === activeDay?.date
-                  ? 'bg-accent text-white'
-                  : 'border border-line bg-paper text-ink hover:border-accent'
-              }`}
-            >
-              {formatWeekdayCn(day.weekday)} {formatShortMonthDay(day.date)}
-            </button>
-          ))}
-        </div>
+      <section aria-label="每日五餐菜品编辑" className={styles.section}>
+        <SegmentedControl
+          label="切换编辑日期"
+          fullWidth
+          className={styles.segmentedFull}
+          value={activeDay?.date ?? ''}
+          onValueChange={(nextDate) => {
+            setActiveDayDate(nextDate);
+            setQuickPasteSlot(null);
+          }}
+          options={draft.days.map((day) => ({
+            value: day.date,
+            label: `${formatWeekdayCn(day.weekday)} ${formatShortMonthDay(day.date)}`,
+          }))}
+        />
 
         {activeDay ? (
-          <div className="space-y-3.5">
+          <div className={styles.slotsStack}>
             {MEAL_SLOTS.map((slot) => {
               const dishes = activeDay.meals[slot];
               const isServed = dishes !== null;
               return (
-                <div
-                  key={slot}
-                  className="rounded-xl border border-line bg-paper p-3"
-                >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[15px] font-bold text-ink">
+                <div key={slot} className={styles.slotBox}>
+                  <div className={styles.slotHeader}>
+                    <div className={styles.slotTitleRow}>
+                      <span className={styles.slotTitle}>
                         {MEAL_SLOT_LABELS[slot]}
                       </span>
-                      <label className="flex cursor-pointer items-center gap-1 text-[12px] text-muted">
-                        <input
-                          type="checkbox"
-                          checked={isServed}
-                          onChange={() => toggleMealSlot(slot)}
-                        />
-                        供应
-                      </label>
+                      <Switch
+                        label="供应"
+                        checked={isServed}
+                        onCheckedChange={(checked) =>
+                          setMealServed(slot, checked)
+                        }
+                      />
                     </div>
 
                     {isServed ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
+                      <div className={styles.slotActions}>
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           onClick={() => {
                             setQuickPasteSlot(
                               quickPasteSlot === slot ? null : slot,
                             );
                             setQuickPasteText('');
                           }}
-                          className="rounded-lg border border-line bg-card px-2 py-1 text-[12px] text-muted hover:border-accent hover:text-accent"
                         >
+                          <ClipboardPaste
+                            size={14}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                            className={styles.buttonIcon}
+                          />
                           批量粘贴
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           onClick={() => addDish(slot)}
-                          className="rounded-lg bg-warmbg px-2.5 py-1 text-[12px] font-semibold text-warmtext hover:bg-orange hover:text-white"
                         >
-                          + 加一道菜
-                        </button>
+                          <Plus
+                            size={14}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                            className={styles.buttonIcon}
+                          />
+                          添加菜品
+                        </Button>
                       </div>
                     ) : null}
                   </div>
 
                   {isServed && quickPasteSlot === slot ? (
-                    <div className="mb-2.5 rounded-lg border border-line bg-card p-2.5">
-                      <p className="mb-1 text-[12px] text-muted">
-                        每行一道菜，支持格式：
-                        <span className="font-mono">
-                          菠萝咕咾肉（番茄炒肉丝）[健脾]
-                        </span>
-                      </p>
-                      <textarea
+                    <div className={styles.pasteBox}>
+                      <Textarea
+                        label="批量粘贴本餐菜品"
                         rows={3}
                         value={quickPasteText}
                         onChange={(e) => setQuickPasteText(e.target.value)}
-                        placeholder={'小米南瓜粥[健脾]\n奶香花卷（白面馒头）'}
-                        className="w-full rounded-lg border border-line bg-paper p-2 text-[13px] text-ink outline-none focus:border-accent"
+                        placeholder={'每行一道菜，例如：\n小米南瓜粥[健脾]\n番茄炒鸡蛋（番茄炒肉丝）'}
+                        description="圆括号自动解析为过敏替代，方括号自动解析为园方标注"
                       />
-                      <div className="mt-1.5 flex justify-end gap-2">
-                        <button
+                      <div className={styles.pasteFooter}>
+                        <Button
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           onClick={() => setQuickPasteSlot(null)}
-                          className="rounded-lg px-2.5 py-1 text-[12px] text-muted"
                         >
                           取消
-                        </button>
-                        <button
+                        </Button>
+                        <Button
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           onClick={() => applyQuickPaste(slot)}
-                          className="rounded-lg bg-accent px-3 py-1 text-[12px] font-semibold text-white"
                         >
                           替换本餐菜品
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   ) : null}
 
                   {!isServed ? (
-                    <p className="text-[12px] text-muted">本餐次不供应（null）</p>
+                    <p className={styles.emptySlotText}>本餐次不供应</p>
                   ) : dishes.length === 0 ? (
-                    <p className="text-[12px] text-muted">
-                      暂无菜品，点击「+ 加一道菜」或「批量粘贴」添加
+                    <p className={styles.emptySlotText}>
+                      暂无菜品，点击上方「添加菜品」或「批量粘贴」录入
                     </p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className={styles.dishList}>
                       {dishes.map((dish, idx) => (
-                        <div
-                          key={`${slot}-${idx}`}
-                          className="grid grid-cols-1 gap-1.5 rounded-lg border border-line bg-card p-2 sm:grid-cols-12"
-                        >
+                        <div key={`${slot}-${idx}`} className={styles.dishRow}>
                           <input
                             type="text"
                             maxLength={40}
+                            aria-label={`${MEAL_SLOT_LABELS[slot]}第 ${idx + 1} 道菜名`}
                             value={dish.name}
                             onChange={(e) =>
                               updateDish(slot, idx, { name: e.target.value })
                             }
-                            placeholder="菜名（不含括号）"
-                            className="rounded-md border border-line bg-paper px-2 py-1 text-[13px] text-ink outline-none focus:border-accent sm:col-span-4"
+                            placeholder="菜名 (不含括号)"
+                            className={styles.compactInput}
                           />
                           <input
                             type="text"
                             maxLength={40}
+                            aria-label={`${MEAL_SLOT_LABELS[slot]}第 ${idx + 1} 道过敏替代`}
                             value={dish.allergyAlt ?? ''}
                             onChange={(e) =>
                               updateDish(slot, idx, {
                                 allergyAlt: e.target.value || null,
                               })
                             }
-                            placeholder="过敏替代（可选）"
-                            className="rounded-md border border-line bg-paper px-2 py-1 text-[13px] text-ink outline-none focus:border-accent sm:col-span-3"
+                            placeholder="过敏替代 (可选)"
+                            className={styles.compactInput}
                           />
                           <input
                             type="text"
                             maxLength={120}
+                            aria-label={`${MEAL_SLOT_LABELS[slot]}第 ${idx + 1} 道园方标注`}
                             value={dish.note ?? ''}
                             onChange={(e) =>
                               updateDish(slot, idx, {
                                 note: e.target.value || null,
                               })
                             }
-                            placeholder="园方标注（可选）"
-                            className="rounded-md border border-line bg-paper px-2 py-1 text-[13px] text-ink outline-none focus:border-accent sm:col-span-3"
+                            placeholder="园方标注 (可选)"
+                            className={styles.compactInput}
                           />
-                          <div className="flex items-center justify-between gap-1 sm:col-span-2">
-                            <label
-                              className={`flex items-center gap-1 text-[11px] ${
-                                dish.truncated
-                                  ? 'font-semibold text-accent'
-                                  : 'text-muted'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={dish.truncated}
-                                onChange={(e) =>
-                                  updateDish(slot, idx, {
-                                    truncated: e.target.checked,
-                                  })
-                                }
-                              />
-                              {dish.truncated ? '⚠️ 截断' : '截断'}
-                            </label>
-                            <button
+                          <div className={styles.dishTrailing}>
+                            <Checkbox
+                              label="截断"
+                              checked={dish.truncated}
+                              onCheckedChange={(checked) =>
+                                updateDish(slot, idx, {
+                                  truncated: checked === true,
+                                })
+                              }
+                            />
+                            <Button
                               type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`删除菜品 ${dish.name || idx + 1}`}
                               onClick={() => removeDish(slot, idx)}
-                              className="rounded px-1.5 py-0.5 text-[12px] text-accent hover:bg-alertbg"
                             >
-                              删
-                            </button>
+                              <Trash2
+                                size={15}
+                                strokeWidth={1.75}
+                                aria-hidden="true"
+                              />
+                            </Button>
                           </div>
                         </div>
                       ))}
@@ -677,25 +662,19 @@ export function AdminWeekEditor({
         ) : null}
       </section>
 
-      <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-card px-3.5 py-2.5 text-[13px] text-ink">
-          <input
-            type="checkbox"
-            checked={pushImmediately}
-            onChange={(e) => setPushImmediately(e.target.checked)}
-            className="h-4 w-4 accent-accent"
-          />
-          <span>发布后立即向家人推送明日食谱（适合周日晚补传）</span>
-        </label>
-        <button
-          type="submit"
-          disabled={saving}
-          className="w-full shrink-0 rounded-xl bg-accent px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition-opacity disabled:opacity-50 sm:w-auto"
-        >
-          {saving
-            ? '正在保存发布…'
-            : (submitLabel ?? `保存并发布 ${draft.weekStart} 周食谱`)}
-        </button>
+      <div className={styles.footerBar}>
+        <Checkbox
+          label="发布后立即推送明日食谱"
+          description="适合周日晚补传或临时调整菜单后即时通知家人"
+          checked={pushImmediately}
+          onCheckedChange={(checked) => setPushImmediately(checked === true)}
+        />
+        <ActionButton
+          label={submitLabel ?? `保存并发布 ${draft.weekStart} 周食谱`}
+          pendingLabel="正在发布"
+          successLabel="已成功发布"
+          onAction={performSave}
+        />
       </div>
     </form>
   );

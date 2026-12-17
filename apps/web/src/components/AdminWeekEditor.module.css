@@ -1,0 +1,211 @@
+.form {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.section {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  padding: var(--space-5);
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.topBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.datePickerWrap {
+  flex: 1 1 240px;
+  max-width: 320px;
+}
+
+.statusActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.weekList {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.weekLabel {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4);
+}
+
+.toggleBlock {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.blockLabel {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.blockHint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.toggleRow {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.segmentedFull {
+  width: 100%;
+}
+
+.slotsStack {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.slotBox {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-surface) - var(--space-2));
+  background: var(--surface-muted);
+  padding: var(--space-4);
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.slotHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.slotTitleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.slotTitle {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.slotActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.buttonIcon {
+  margin-right: var(--space-1);
+  flex-shrink: 0;
+}
+
+.pasteBox {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+}
+
+.pasteFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.emptySlotText {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.dishList {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dishRow {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  padding: var(--space-2) var(--space-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@media (max-width: 720px) {
+  .dishRow {
+    grid-template-columns: 1fr;
+  }
+}
+
+.compactInput {
+  width: 100%;
+  min-width: 0;
+  height: var(--control-height-sm);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-control) - 4px);
+  background: var(--surface-muted);
+  padding-inline: var(--space-3);
+  font-family: var(--font-body);
+  font-size: max(var(--text-sm), var(--text-field-floor, 0px));
+  color: var(--foreground);
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.compactInput::placeholder {
+  color: var(--text-muted);
+}
+
+.compactInput:focus {
+  border-color: var(--border-strong);
+}
+
+.dishTrailing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.footerBar {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}

@@ -1,4 +1,15 @@
 import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Image as ImageIcon,
+  Moon,
+  RotateCcw,
+  Sun,
+  UtensilsCrossed,
+} from 'lucide-react';
+import {
   Suspense,
   lazy,
   useCallback,
@@ -7,6 +18,11 @@ import {
   useRef,
   useState,
 } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { Button } from '@/components/arc/button/button';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import { Skeleton } from '@/components/arc/skeleton/skeleton';
+import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
 import {
   MEAL_SLOTS,
   addDays,
@@ -17,12 +33,15 @@ import {
   type PublicWeekResponse,
   type TargetResolution,
 } from '@kabu-menu/shared';
+import styles from './App.module.css';
 import { ComplianceFooter } from './components/ComplianceFooter.js';
 import { DayTabs } from './components/DayTabs.js';
 import { FamilyPassGate } from './components/FamilyPassGate.js';
 import { ImageLightbox } from './components/ImageLightbox.js';
 import { MealCard } from './components/MealCard.js';
+import { PixelRobotMark } from './components/PixelRobotMark.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
+import { useAppTheme } from './lib/theme.js';
 import {
   formatShortMonthDay,
   formatWeekRange,
@@ -51,6 +70,7 @@ function formatReturnButtonLabel(resolution: TargetResolution): string {
 }
 
 function PublicMenuView() {
+  const { theme, setTheme } = useAppTheme();
   const [bootstrap, setBootstrap] = useState<PublicBootstrapResponse | null>(
     null,
   );
@@ -64,9 +84,9 @@ function PublicMenuView() {
     null,
   );
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [isManualSelection, setIsManualSelection] = useState(false);
+  const [, setIsManualSelection] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [nowTickMs, setNowTickMs] = useState(() => Date.now());
+  const [nowTickMs, setNowTickMs] = useState(0);
   const [loading, setLoading] = useState(true);
   const [weekLoading, setWeekLoading] = useState(false);
   const [fatalError, setFatalError] = useState<string | null>(null);
@@ -120,9 +140,10 @@ function PublicMenuView() {
         return;
       }
       const { data } = result;
-      lastBootstrapAtRef.current = Date.now();
-      setClockOffsetMs(data.serverTime - Date.now());
-      setNowTickMs(Date.now());
+      const clientNow = Date.now();
+      lastBootstrapAtRef.current = clientNow;
+      setClockOffsetMs(data.serverTime - clientNow);
+      setNowTickMs(clientNow);
       setFamilyPassGate(null);
       setBootstrap(data);
       document.title = data.settings.siteTitle;
@@ -150,11 +171,11 @@ function PublicMenuView() {
       }
 
       const { data } = result;
+      const clientNow = Date.now();
       setFamilyPassGate(null);
-      lastBootstrapAtRef.current = Date.now();
-      const offset = data.serverTime - Date.now();
-      setClockOffsetMs(offset);
-      setNowTickMs(Date.now());
+      lastBootstrapAtRef.current = clientNow;
+      setClockOffsetMs(data.serverTime - clientNow);
+      setNowTickMs(clientNow);
       setBootstrap(data);
       document.title = data.settings.siteTitle;
 
@@ -232,7 +253,8 @@ function PublicMenuView() {
     };
   }, [refreshBootstrapSilently]);
 
-  const calibratedNowMs = nowTickMs + clockOffsetMs;
+  const calibratedNowMs =
+    nowTickMs > 0 ? nowTickMs + clockOffsetMs : (bootstrap?.serverTime ?? 0);
 
   const publishedDates = useMemo(
     () => bootstrap?.availableWeeks.flatMap((w) => w.dayDates) ?? [],
@@ -260,44 +282,36 @@ function PublicMenuView() {
       (resolution.targetWeekStart !== selectedWeekStart ||
         resolution.targetDate !== selectedDate)
     ) {
-      void loadWeekIfNeeded(resolution.targetWeekStart, weeksCache).then(
-        (loaded) => {
-          if (loaded) {
-            setSelectedWeekStart(resolution.targetWeekStart);
-            setSelectedDate(resolution.targetDate);
-          }
-        },
-      );
+      void (async () => {
+        await loadWeekIfNeeded(resolution.targetWeekStart!, weeksCache);
+        setSelectedWeekStart(resolution.targetWeekStart);
+        setSelectedDate(resolution.targetDate);
+      })();
     }
   }, [
     resolution,
     selectedWeekStart,
     selectedDate,
-    weeksCache,
     loadWeekIfNeeded,
+    weeksCache,
   ]);
-
-  useEffect(() => {
-    if (isManualSelection && selectedWeekStart && selectedDate) {
-      syncUrlSelection(selectedWeekStart, selectedDate);
-    } else if (!isManualSelection) {
-      syncUrlSelection(null, null);
-    }
-  }, [isManualSelection, selectedWeekStart, selectedDate]);
 
   const currentWeekRes = selectedWeekStart
     ? (weeksCache[selectedWeekStart] ?? null)
     : null;
 
   const currentDay = useMemo(() => {
-    if (!currentWeekRes || !selectedDate) {
+    if (!currentWeekRes) {
       return null;
     }
-    return (
-      currentWeekRes.week.days.find((d) => d.date === selectedDate) ??
-      currentWeekRes.week.days[0] ??
-      null
-    );
+    const days = currentWeekRes.week.days;
+    if (selectedDate) {
+      const exact = days.find((d) => d.date === selectedDate);
+      if (exact) {
+        return exact;
+      }
+    }
+    return days[0] ?? null;
   }, [currentWeekRes, selectedDate]);
 
   const currentWeekIndex = useMemo(() => {
@@ -311,37 +325,44 @@ function PublicMenuView() {
 
   const applyWeekSelection = async (
     weekStart: string,
-    preferredDate: string | undefined,
+    preferredDate: string | null,
     manual: boolean,
   ) => {
     const loaded = await loadWeekIfNeeded(weekStart, weeksCache);
     if (!loaded) {
       return;
     }
+    const days = loaded.week.days;
+    const nextDate =
+      preferredDate && days.some((d) => d.date === preferredDate)
+        ? preferredDate
+        : (days[0]?.date ?? null);
+
     setManualMode(manual);
     setSelectedWeekStart(weekStart);
-    const nextDate =
-      preferredDate && loaded.week.days.some((d) => d.date === preferredDate)
-        ? preferredDate
-        : (loaded.week.days[0]?.date ?? null);
     setSelectedDate(nextDate);
+    syncUrlSelection(manual ? weekStart : null, manual ? nextDate : null);
   };
 
-  const handleSelectWeek = async (weekStart: string, preferredDate?: string) => {
-    await applyWeekSelection(weekStart, preferredDate, true);
+  const handleSelectWeek = async (weekStart: string) => {
+    await applyWeekSelection(weekStart, null, true);
   };
 
   const handleSelectDay = (date: string) => {
+    if (!selectedWeekStart) {
+      return;
+    }
     setManualMode(true);
     setSelectedDate(date);
+    syncUrlSelection(selectedWeekStart, date);
   };
 
   const handlePeekToday = async () => {
     if (!resolution?.todayPublished) {
       return;
     }
-    const todayWeekStart = getMondayOfWeek(resolution.todayDate);
-    await applyWeekSelection(todayWeekStart, resolution.todayDate, true);
+    const todayMonday = getMondayOfWeek(resolution.todayDate);
+    await applyWeekSelection(todayMonday, resolution.todayDate, true);
   };
 
   const handleReturnToTarget = async () => {
@@ -357,9 +378,15 @@ function PublicMenuView() {
 
   if (loading) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 py-8">
-        <div className="rounded-2xl border border-line bg-card p-6 text-center text-[16px] text-muted">
-          正在加载本周食谱…
+      <div className={styles.page} aria-busy="true">
+        <div className={styles.skeletonCard}>
+          <Skeleton avatar lines={2} label="正在加载食谱标题" />
+        </div>
+        <div className={styles.skeletonCard}>
+          <Skeleton lines={5} label="正在加载本周菜单" />
+        </div>
+        <div className={styles.skeletonCard}>
+          <Skeleton lines={4} label="正在加载餐次详情" />
         </div>
       </div>
     );
@@ -376,18 +403,16 @@ function PublicMenuView() {
 
   if (fatalError || !bootstrap || !resolution) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 py-8">
-        <div className="rounded-2xl border border-alertborder bg-alertbg p-6 text-center">
-          <p className="text-[16px] font-semibold text-accent">
-            {fatalError ?? '暂时无法加载食谱'}
-          </p>
-          <button
-            type="button"
-            onClick={() => void loadInitial()}
-            className="mt-4 rounded-xl bg-accent px-4 py-2 text-[15px] font-semibold text-white"
-          >
-            重新加载
-          </button>
+      <div className={styles.page}>
+        <div className={styles.errorBox}>
+          <Alert tone="danger" title="暂时无法加载食谱">
+            {fatalError ?? '请检查网络连接后重试。'}
+          </Alert>
+          <div>
+            <Button variant="secondary" onClick={() => void loadInitial()}>
+              重新加载食谱
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -400,23 +425,22 @@ function PublicMenuView() {
     selectedDate === resolution.targetDate &&
     selectedWeekStart === resolution.targetWeekStart;
 
+  const BannerIcon = isPeekingToday
+    ? Eye
+    : resolution.reason === 'after_school_tomorrow'
+      ? Moon
+      : resolution.reason === 'today'
+        ? Sun
+        : CalendarDays;
+
   const bannerMessage = (() => {
     if (isPeekingToday) {
-      return '👀 正在回看 · 今日在园食谱';
+      return '正在回看今日在园食谱';
     }
     if (!isViewingDefaultTarget && currentDay) {
-      return `📅 正在查看 · ${formatShortMonthDay(currentDay.date)} ${formatWeekdayCn(currentDay.weekday)}食谱`;
+      return `正在查看 ${formatShortMonthDay(currentDay.date)} ${formatWeekdayCn(currentDay.weekday)}食谱`;
     }
-    if (resolution.reason === 'after_school_tomorrow') {
-      return `🌙 ${resolution.bannerText}`;
-    }
-    if (resolution.reason === 'weekend_next_monday') {
-      return `🌤️ ${resolution.bannerText}`;
-    }
-    if (resolution.reason === 'today') {
-      return `☀️ ${resolution.bannerText}`;
-    }
-    return `📌 ${resolution.bannerText}`;
+    return resolution.bannerText.replace(/\s*·\s*/g, '，');
   })();
 
   const prevWeek =
@@ -430,102 +454,139 @@ function PublicMenuView() {
       : null;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 pb-6 pt-5">
-      <header className="mb-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="kabu-orange" aria-hidden="true" />
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div className={styles.brand}>
+          <PixelRobotMark size={36} />
           <div>
-            <h1 className="text-[22px] font-bold tracking-tight text-ink">
-              {bootstrap.settings.siteTitle}
-            </h1>
+            <h1 className={styles.title}>{bootstrap.settings.siteTitle}</h1>
             {currentWeekRes?.week.schoolName ? (
-              <p className="text-[13px] text-muted">
-                {currentWeekRes.week.schoolName}
-              </p>
+              <p className={styles.school}>{currentWeekRes.week.schoolName}</p>
             ) : null}
           </div>
         </div>
 
-        {currentWeekRes?.imageUrl ? (
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(true)}
-            className="shrink-0 rounded-full border border-line bg-card px-3 py-1.5 text-[13px] font-semibold text-ink shadow-sm hover:border-accent hover:text-accent"
-          >
-            查看原图
-          </button>
-        ) : null}
+        <div className={styles.headerActions}>
+          {currentWeekRes?.imageUrl ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setLightboxOpen(true)}
+            >
+              <ImageIcon
+                size={15}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                className={styles.buttonIcon}
+              />
+              查看原图
+            </Button>
+          ) : null}
+          <ThemeSwitch
+            theme={theme}
+            iconOnly
+            label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
+            onThemeChange={(next) => {
+              if (!document.startViewTransition) {
+                setTheme(next);
+                return;
+              }
+              document.startViewTransition(() => setTheme(next));
+            }}
+          />
+        </div>
       </header>
 
-      <section className="mb-4 rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-[15px] font-semibold text-ink">{bannerMessage}</p>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {resolution.canPeekToday && !isPeekingToday ? (
-              <button
-                type="button"
-                onClick={() => void handlePeekToday()}
-                className="rounded-full bg-warmbg px-3 py-1 text-[13px] font-semibold text-warmtext hover:bg-orange hover:text-white"
-              >
-                查看今天吃了啥
-              </button>
-            ) : null}
-
-            {!isViewingDefaultTarget && resolution.targetDate ? (
-              <button
-                type="button"
-                onClick={() => void handleReturnToTarget()}
-                className={
-                  isPeekingToday
-                    ? 'rounded-full bg-accent px-3 py-1 text-[13px] font-semibold text-white'
-                    : 'rounded-full border border-line bg-paper px-3 py-1 text-[13px] font-medium text-ink hover:border-accent'
-                }
-              >
-                {formatReturnButtonLabel(resolution)}
-              </button>
-            ) : null}
-          </div>
+      <section aria-label="当前展示状态" className={styles.statusBar}>
+        <div className={styles.statusTitle}>
+          <BannerIcon
+            size={18}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            className={styles.statusIcon}
+          />
+          <span>{bannerMessage}</span>
         </div>
 
-        {weekError ? (
-          <p className="mt-2 rounded-lg border border-alertborder bg-alertbg px-3 py-1.5 text-[13px] text-accent">
-            {weekError}
-          </p>
-        ) : null}
+        <div className={styles.statusActions}>
+          {resolution.canPeekToday && !isPeekingToday ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handlePeekToday()}
+            >
+              查看今天吃了啥
+            </Button>
+          ) : null}
+
+          {!isViewingDefaultTarget && resolution.targetDate ? (
+            <Button
+              variant={isPeekingToday ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={() => void handleReturnToTarget()}
+            >
+              <RotateCcw
+                size={14}
+                strokeWidth={1.75}
+                aria-hidden="true"
+                className={styles.buttonIcon}
+              />
+              {formatReturnButtonLabel(resolution)}
+            </Button>
+          ) : null}
+        </div>
       </section>
 
+      {weekError ? (
+        <Alert tone="danger" title="切换周食谱失败">
+          {weekError}
+        </Alert>
+      ) : null}
+
       {bootstrap.availableWeeks.length === 0 || !currentWeekRes ? (
-        <main className="flex-1">
-          <div className="rounded-2xl border border-line bg-card p-8 text-center text-[16px] text-muted">
-            暂未发布食谱，请稍后再来查看。
-          </div>
+        <main className={styles.main}>
+          <EmptyState
+            icon={<UtensilsCrossed size={24} strokeWidth={1.75} />}
+            title="暂未发布本周食谱"
+            description="老师发布新一周食谱图片并核对上架后，这里会自动展示每日五餐。"
+            action={
+              <Button variant="secondary" onClick={() => void loadInitial()}>
+                刷新食谱
+              </Button>
+            }
+          />
         </main>
       ) : (
-        <main className="flex-1 space-y-4">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card px-2 py-1.5">
-            <button
-              type="button"
+        <main className={styles.main}>
+          <div className={styles.weekBar}>
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={!prevWeek || weekLoading}
-              onClick={() => prevWeek && void handleSelectWeek(prevWeek.weekStart)}
-              className="rounded-lg px-2.5 py-1.5 text-[14px] font-medium text-ink disabled:opacity-35"
+              onClick={() =>
+                prevWeek && void handleSelectWeek(prevWeek.weekStart)
+              }
             >
-              ‹ 上一周
-            </button>
-            <span className="font-mono text-[14px] font-semibold text-ink">
+              <ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+              上一周
+            </Button>
+            <span className={styles.weekRange}>
               {formatWeekRange(
                 currentWeekRes.week.weekStart,
                 currentWeekRes.week.weekEnd,
               )}
             </span>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={!nextWeek || weekLoading}
-              onClick={() => nextWeek && void handleSelectWeek(nextWeek.weekStart)}
-              className="rounded-lg px-2.5 py-1.5 text-[14px] font-medium text-ink disabled:opacity-35"
+              onClick={() =>
+                nextWeek && void handleSelectWeek(nextWeek.weekStart)
+              }
             >
-              下一周 ›
-            </button>
+              下一周
+              <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
+            </Button>
           </div>
 
           <DayTabs
@@ -537,14 +598,14 @@ function PublicMenuView() {
           />
 
           {currentDay ? (
-            <div className="space-y-3.5 pt-1">
-              <div className="flex items-baseline justify-between px-1">
-                <span className="text-[16px] font-bold text-ink">
+            <div className={styles.meals}>
+              <div className={styles.dayHeader}>
+                <span className={styles.dayTitle}>
                   {formatShortMonthDay(currentDay.date)}{' '}
                   {formatWeekdayCn(currentDay.weekday)}
                 </span>
                 {currentWeekRes.week.headerDateText ? (
-                  <span className="text-[12px] text-muted">
+                  <span className={styles.headerDate}>
                     {currentWeekRes.week.headerDateText}
                   </span>
                 ) : null}
@@ -584,13 +645,17 @@ function PublicMenuView() {
 }
 
 export function App() {
-  if (isAdminRoute(window.location.pathname)) {
+  const [adminRoute] = useState(() =>
+    typeof window !== 'undefined' ? isAdminRoute(window.location.pathname) : false,
+  );
+
+  if (adminRoute) {
     return (
       <Suspense
         fallback={
-          <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 py-8">
-            <div className="rounded-2xl border border-line bg-card p-6 text-center text-[15px] text-muted">
-              正在加载管理后台…
+          <div className={styles.page} aria-busy="true">
+            <div className={styles.skeletonCard}>
+              <Skeleton avatar lines={3} label="正在加载管理后台" />
             </div>
           </div>
         }

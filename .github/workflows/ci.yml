@@ -1,9 +1,10 @@
-name: CI
+name: CI & Deploy
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,3 +41,58 @@ jobs:
 
       - name: Build all packages and apps
         run: pnpm build
+
+  deploy:
+    name: Deploy to Tencent Cloud Lighthouse
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+    steps:
+      - name: Deploy over SSH (skipped cleanly on forks without secrets)
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPLOY_HOST}" || -z "${DEPLOY_SSH_KEY}" ]]; then
+            echo "[deploy] DEPLOY_HOST / DEPLOY_SSH_KEY not configured in repository secrets; skipping remote deployment."
+            exit 0
+          fi
+
+          SSH_USER="${DEPLOY_USER:-ubuntu}"
+          SSH_PORT="${DEPLOY_PORT:-22}"
+          APP_DIR="${DEPLOY_APP_DIR:-/opt/kabu-menu}"
+
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "${SSH_PORT}" -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=yes "${SSH_USER}@${DEPLOY_HOST}" "
+            set -euo pipefail
+            export PATH=\"\$HOME/.local/share/pnpm:\$HOME/Library/pnpm:/usr/local/bin:/usr/bin:/bin:\$PATH\"
+            cd '${APP_DIR}'
+            git fetch origin main
+            git reset --hard origin/main
+            pnpm install --frozen-lockfile
+            NODE_OPTIONS=--max-old-space-size=1024 pnpm build
+            sudo -n systemctl restart kabu-menu
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+                echo '[deploy] kabu-menu is healthy:'
+                curl -fsS http://127.0.0.1:3000/api/health
+                echo ''
+                exit 0
+              fi
+              sleep 1
+            done
+            echo '[deploy] ERROR: /api/health did not become ready in time' >&2
+            sudo -n journalctl -u kabu-menu -n 30 --no-pager >&2 || true
+            exit 1
+          "

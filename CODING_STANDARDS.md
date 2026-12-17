@@ -22,8 +22,7 @@ Enforced during implementation and `code-review` (**Standards** axis).
 - Enforce auth and rate limits **before** parsing multipart bodies or invoking AI/push endpoints.
 - Uploaded images must use content-addressed filenames (`<uuid>.<sha256_8>.jpg`), validate magic bytes, and be served with `X-Content-Type-Options: nosniff`.
 
-## 5. Mobile & Legacy WebView Compatibility
-- Follow `ethan-snacks` warm paper aesthetic (`#fafaf6` background, `#222823` ink, `#ae4613` / `#ff842e` warm accents).
+## 5. Mobile & Arc UI Design System
+- Target modern mobile browsers (**iOS 26+ Safari / WeChat WebView**), built on the **Arc UI (`uiarc.dev`)** component system with semantic CSS tokens (`foundation.css`), `data-accent="orange"`, and subtle warm paper surfaces (`--background`, `--surface`).
 - Do **not** set `user-scalable=no` on the document viewport; scope pinch-zoom handling inside `ImageLightbox`.
-- Distinguish `allergyAlt` (`过敏替代`) and `note` (`园方标注`) with explicit text badges, never colour alone.
-- Ensure CSS compiles cleanly without raw unsupported `oklch()` / `color-mix()` traps on older iOS Safari / WeChat WebViews.
+- Distinguish `allergyAlt` (`过敏替代`) and `note` (`园方标注`) with explicit text badges (`Badge`), never colour alone.
