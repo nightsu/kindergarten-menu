@@ -47,7 +47,7 @@ corepack prepare pnpm@10 --activate
 sudo mkdir -p /opt/kabu-menu /opt/backups/kabu-menu
 sudo chown -R "$USER":"$USER" /opt/kabu-menu
 
-git clone https://github.com/<your-org>/kindergarten-menu.git /opt/kabu-menu
+git clone https://github.com/nightsu/kindergarten-menu.git /opt/kabu-menu
 cd /opt/kabu-menu
 
 pnpm install --frozen-lockfile

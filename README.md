@@ -54,7 +54,7 @@
 环境要求：**Node.js >= 22.12.0**（使用内置 `node:sqlite`）、**pnpm >= 10**。
 
 ```bash
-git clone https://github.com/<your-org>/kindergarten-menu.git
+git clone https://github.com/nightsu/kindergarten-menu.git
 cd kindergarten-menu
 
 pnpm install
