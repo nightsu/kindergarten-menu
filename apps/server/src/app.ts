@@ -136,10 +136,10 @@ export function createApp(options: CreateAppOptions = {}) {
 
   const apiRoutes = baseApp
     .get('/api/health', (c) => {
-      if (!db.healthCheck()) {
+      c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+      if (!db.healthCheck(new Date(clock()).toISOString())) {
         return c.json({ status: 'error', db: 'error' }, 503);
       }
-      c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
       return c.json({ status: 'ok', db: 'ok' }, 200);
     })
     .route('/', publicRoutes)

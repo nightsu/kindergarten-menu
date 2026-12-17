@@ -1,0 +1,34 @@
+# Dependencies & build outputs
+node_modules
+**/node_modules
+dist
+**/dist
+.vite
+*.tsbuildinfo
+
+# Git & local agent scratch
+.git
+.gitignore
+.scratch
+
+# Secrets & local env files (NEVER bake into container images)
+.env
+.env.*
+
+# Runtime state, SQLite databases, backups, and private local fixtures
+data
+data/
+backups
+backups/
+*.db
+*.db-shm
+*.db-wal
+fixtures/local
+fixtures/local/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.log

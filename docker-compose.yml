@@ -1,0 +1,32 @@
+# Before starting, prepare the bind-mounted data directory for non-root USER node (uid 1000):
+#   mkdir -p data && chown -R 1000:1000 data && chmod 700 data
+#   cp .env.example .env && nano .env
+
+services:
+  kabu-menu:
+    image: kabu-menu:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kabu-menu
+    restart: unless-stopped
+    ports:
+      # Bind strictly to loopback so public traffic always flows through Nginx + TLS
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      TZ: Asia/Shanghai
+      NODE_OPTIONS: --max-old-space-size=384
+      DATA_DIR: /app/data
+    volumes:
+      - ./data:/app/data
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

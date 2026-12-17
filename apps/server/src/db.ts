@@ -237,11 +237,35 @@ export class MenuDatabase {
     return row?.user_version ?? 0;
   }
 
-  healthCheck(): boolean {
-    const row = this.db.prepare('SELECT 1 AS ok').get() as
-      | { ok: number }
-      | undefined;
-    return row?.ok === 1;
+  healthCheck(nowIso: string): boolean {
+    try {
+      const row = this.db.prepare('SELECT 1 AS ok').get() as
+        | { ok: number }
+        | undefined;
+      if (row?.ok !== 1) {
+        return false;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO app_settings (key, value_json, updated_at)
+           VALUES ('health_probe', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             value_json = excluded.value_json,
+             updated_at = excluded.updated_at`,
+        )
+        .run(JSON.stringify(nowIso), nowIso);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Toggles SQLite PRAGMA query_only for testing read-only failure handling
+   * deterministically across environments (including root containers).
+   */
+  setReadOnlyForTesting(readOnly: boolean): void {
+    this.db.exec(`PRAGMA query_only = ${readOnly ? 'ON' : 'OFF'};`);
   }
 
   // ---- Settings & Session Version ----
