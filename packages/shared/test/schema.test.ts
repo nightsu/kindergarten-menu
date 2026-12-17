@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { getLogicalAdminTargetMonday } from '../src/calendar.js';
 import {
   DishItemSchema,
   MenuDaySchema,
   MenuWeekSchema,
+  PublicSettingsSchema,
 } from '../src/schema.js';
 
 function makeValidDay(date: string, weekday: number) {
@@ -137,5 +139,51 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     expect(MenuDaySchema.safeParse(makeValidDay('2026-12-14', 3)).success).toBe(
       false,
     );
+  });
+
+  it('rejects MenuWeek when weekEnd does not equal the last day date', () => {
+    const mismatchedEnd = {
+      schemaVersion: 1 as const,
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-18',
+      headerDateText: null,
+      schoolName: null,
+      days: [makeValidDay('2026-12-14', 1), makeValidDay('2026-12-15', 2)],
+    };
+    expect(MenuWeekSchema.safeParse(mismatchedEnd).success).toBe(false);
+  });
+
+  it('trims PublicSettings siteTitle and dislikeKeywords', () => {
+    const parsed = PublicSettingsSchema.parse({
+      siteTitle: '  宝宝食谱  ',
+      hideSchoolName: false,
+      cutoffHour: 17,
+      dislikeKeywords: [' 菠萝 ', '凤梨'],
+    });
+    expect(parsed.siteTitle).toBe('宝宝食谱');
+    expect(parsed.dislikeKeywords).toEqual(['菠萝', '凤梨']);
+    expect(
+      PublicSettingsSchema.safeParse({
+        siteTitle: '   ',
+        hideSchoolName: true,
+        cutoffHour: 16,
+        dislikeKeywords: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('resolves logical admin target Monday in Asia/Shanghai (Mon-Thu current, Fri-Sun next)', () => {
+    // Thu 2026-12-17 23:59 Shanghai -> current Monday 2026-12-14
+    expect(
+      getLogicalAdminTargetMonday(Date.parse('2026-12-17T23:59:00+08:00')),
+    ).toBe('2026-12-14');
+    // Fri 2026-12-18 00:01 Shanghai -> next Monday 2026-12-21
+    expect(
+      getLogicalAdminTargetMonday(Date.parse('2026-12-18T00:01:00+08:00')),
+    ).toBe('2026-12-21');
+    // Sun 2026-12-20 12:00 Shanghai -> next Monday 2026-12-21
+    expect(
+      getLogicalAdminTargetMonday(Date.parse('2026-12-20T12:00:00+08:00')),
+    ).toBe('2026-12-21');
   });
 });

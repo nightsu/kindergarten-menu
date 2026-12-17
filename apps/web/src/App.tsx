@@ -1,15 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   MEAL_SLOTS,
   addDays,
   getMondayOfWeek,
   resolveTargetView,
+  type ComplianceConfig,
   type PublicBootstrapResponse,
   type PublicWeekResponse,
   type TargetResolution,
 } from '@kabu-menu/shared';
 import { ComplianceFooter } from './components/ComplianceFooter.js';
 import { DayTabs } from './components/DayTabs.js';
+import { FamilyPassGate } from './components/FamilyPassGate.js';
 import { ImageLightbox } from './components/ImageLightbox.js';
 import { MealCard } from './components/MealCard.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
@@ -20,6 +30,12 @@ import {
   readUrlSelection,
   syncUrlSelection,
 } from './lib/url.js';
+
+const LazyAdminPage = lazy(() => import('./pages/AdminPage.js'));
+
+function isAdminRoute(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
 
 function formatReturnButtonLabel(resolution: TargetResolution): string {
   if (resolution.reason === 'after_school_tomorrow') {
@@ -34,8 +50,11 @@ function formatReturnButtonLabel(resolution: TargetResolution): string {
   return '回到默认日期';
 }
 
-export function App() {
+function PublicMenuView() {
   const [bootstrap, setBootstrap] = useState<PublicBootstrapResponse | null>(
+    null,
+  );
+  const [familyPassGate, setFamilyPassGate] = useState<ComplianceConfig | null>(
     null,
   );
   const [weeksCache, setWeeksCache] = useState<
@@ -77,7 +96,9 @@ export function App() {
         setWeeksCache((prev) => ({ ...prev, [weekStart]: res }));
         return res;
       } catch (err) {
-        setWeekError(err instanceof Error ? err.message : '切换周食谱失败，请重试');
+        setWeekError(
+          err instanceof Error ? err.message : '切换周食谱失败，请重试',
+        );
         return null;
       } finally {
         setWeekLoading(false);
@@ -87,16 +108,22 @@ export function App() {
   );
 
   const refreshBootstrapSilently = useCallback(async () => {
-    // Throttle background visibility refetches to avoid rapid duplicate hits
     if (Date.now() - lastBootstrapAtRef.current < 15_000) {
       setNowTickMs(Date.now());
       return;
     }
     try {
-      const data = await fetchPublicBootstrap();
+      const result = await fetchPublicBootstrap();
+      if (result.status === 'family_pass_required') {
+        setFamilyPassGate(result.compliance);
+        setBootstrap(null);
+        return;
+      }
+      const { data } = result;
       lastBootstrapAtRef.current = Date.now();
       setClockOffsetMs(data.serverTime - Date.now());
       setNowTickMs(Date.now());
+      setFamilyPassGate(null);
       setBootstrap(data);
       document.title = data.settings.siteTitle;
       if (data.initialWeek) {
@@ -106,7 +133,6 @@ export function App() {
         }));
       }
     } catch {
-      // Keep existing view alive on transient background refresh error
       setNowTickMs(Date.now());
     }
   }, []);
@@ -116,7 +142,15 @@ export function App() {
     setFatalError(null);
     setWeekError(null);
     try {
-      const data = await fetchPublicBootstrap();
+      const result = await fetchPublicBootstrap();
+      if (result.status === 'family_pass_required') {
+        setFamilyPassGate(result.compliance);
+        setBootstrap(null);
+        return;
+      }
+
+      const { data } = result;
+      setFamilyPassGate(null);
       lastBootstrapAtRef.current = Date.now();
       const offset = data.serverTime - Date.now();
       setClockOffsetMs(offset);
@@ -179,7 +213,6 @@ export function App() {
     void loadInitial();
   }, [loadInitial]);
 
-  // Re-fetch bootstrap & re-evaluate TargetResolution when returning from WeChat floating window / bfcache
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -217,7 +250,6 @@ export function App() {
     });
   }, [bootstrap, calibratedNowMs, publishedDates]);
 
-  // Auto-follow TargetResolution on 16:00 rollover or visibility wakeup when in auto mode
   useEffect(() => {
     if (!resolution || isManualRef.current) {
       return;
@@ -228,12 +260,14 @@ export function App() {
       (resolution.targetWeekStart !== selectedWeekStart ||
         resolution.targetDate !== selectedDate)
     ) {
-      void loadWeekIfNeeded(resolution.targetWeekStart, weeksCache).then((loaded) => {
-        if (loaded) {
-          setSelectedWeekStart(resolution.targetWeekStart);
-          setSelectedDate(resolution.targetDate);
-        }
-      });
+      void loadWeekIfNeeded(resolution.targetWeekStart, weeksCache).then(
+        (loaded) => {
+          if (loaded) {
+            setSelectedWeekStart(resolution.targetWeekStart);
+            setSelectedDate(resolution.targetDate);
+          }
+        },
+      );
     }
   }, [
     resolution,
@@ -243,7 +277,6 @@ export function App() {
     loadWeekIfNeeded,
   ]);
 
-  // Sync URL ?week=&day= ONLY when the user manually pinned a day/week, keeping `/` auto-rollover clean
   useEffect(() => {
     if (isManualSelection && selectedWeekStart && selectedDate) {
       syncUrlSelection(selectedWeekStart, selectedDate);
@@ -332,6 +365,15 @@ export function App() {
     );
   }
 
+  if (familyPassGate) {
+    return (
+      <FamilyPassGate
+        compliance={familyPassGate}
+        onUnlocked={() => void loadInitial()}
+      />
+    );
+  }
+
   if (fatalError || !bootstrap || !resolution) {
     return (
       <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 py-8">
@@ -389,7 +431,6 @@ export function App() {
 
   return (
     <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 pb-6 pt-5">
-      {/* Header */}
       <header className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="kabu-orange" aria-hidden="true" />
@@ -416,7 +457,6 @@ export function App() {
         ) : null}
       </header>
 
-      {/* Status Banner + One-Tap Peek Today / Return Toggle */}
       <section className="mb-4 rounded-2xl border border-line bg-card px-4 py-3 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[15px] font-semibold text-ink">{bannerMessage}</p>
@@ -455,7 +495,6 @@ export function App() {
         ) : null}
       </section>
 
-      {/* Week Switcher & Elastic Day Tabs */}
       {bootstrap.availableWeeks.length === 0 || !currentWeekRes ? (
         <main className="flex-1">
           <div className="rounded-2xl border border-line bg-card p-8 text-center text-[16px] text-muted">
@@ -542,4 +581,24 @@ export function App() {
       ) : null}
     </div>
   );
+}
+
+export function App() {
+  if (isAdminRoute(window.location.pathname)) {
+    return (
+      <Suspense
+        fallback={
+          <div className="mx-auto flex min-h-screen max-w-[560px] flex-col px-4 py-8">
+            <div className="rounded-2xl border border-line bg-card p-6 text-center text-[15px] text-muted">
+              正在加载管理后台…
+            </div>
+          </div>
+        }
+      >
+        <LazyAdminPage />
+      </Suspense>
+    );
+  }
+
+  return <PublicMenuView />;
 }

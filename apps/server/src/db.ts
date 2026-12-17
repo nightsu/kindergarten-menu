@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   MenuWeekSchema,
   PublicSettingsSchema,
+  type MenuRevisionSummary,
   type MenuWeek,
   type PublicSettings,
 } from '@kabu-menu/shared';
@@ -20,7 +21,31 @@ export interface WeeklyMenuRow {
   weekEnd: string;
   payload: MenuWeek;
   imageFilename: string | null;
+  revision: number;
   updatedAt: string;
+}
+
+export interface AdminWeeklyMenuRow extends WeeklyMenuRow {
+  hasPreviousRevision: boolean;
+  previousRevision: MenuRevisionSummary | null;
+}
+
+interface RawWeeklyMenuRow {
+  week_start: string;
+  week_end: string;
+  payload_json: string;
+  image_filename: string | null;
+  revision: number;
+  updated_at: string;
+}
+
+interface RawRevisionRow {
+  id: number;
+  week_start: string;
+  revision: number;
+  payload_json: string;
+  image_filename: string | null;
+  created_at: string;
 }
 
 export class MenuDatabase {
@@ -48,7 +73,7 @@ export class MenuDatabase {
     const versionRow = this.db.prepare('PRAGMA user_version').get() as
       | { user_version: number }
       | undefined;
-    const currentVersion = versionRow?.user_version ?? 0;
+    let currentVersion = versionRow?.user_version ?? 0;
 
     if (currentVersion < 1) {
       this.db.exec(`
@@ -70,6 +95,40 @@ export class MenuDatabase {
         PRAGMA user_version = 1;
         COMMIT;
       `);
+      currentVersion = 1;
+    }
+
+    if (currentVersion < 2) {
+      const columns = this.db
+        .prepare('PRAGMA table_info(weekly_menus)')
+        .all() as Array<{ name: string }>;
+      const hasRevisionColumn = columns.some((col) => col.name === 'revision');
+
+      this.db.exec('BEGIN;');
+      try {
+        if (!hasRevisionColumn) {
+          this.db.exec(
+            'ALTER TABLE weekly_menus ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;',
+          );
+        }
+        this.db.exec(`
+          CREATE TABLE IF NOT EXISTS menu_revisions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            week_start TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            payload_json TEXT NOT NULL,
+            image_filename TEXT,
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_menu_revisions_week_start_id
+            ON menu_revisions (week_start, id DESC);
+          PRAGMA user_version = 2;
+          COMMIT;
+        `);
+      } catch (err) {
+        this.db.exec('ROLLBACK;');
+        throw err;
+      }
     }
   }
 
@@ -78,6 +137,39 @@ export class MenuDatabase {
       | { ok: number }
       | undefined;
     return row?.ok === 1;
+  }
+
+  getSessionVersion(): number {
+    const row = this.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get('session_version') as { value_json: string } | undefined;
+
+    if (!row) {
+      return 1;
+    }
+    try {
+      const parsed: unknown = JSON.parse(row.value_json);
+      if (typeof parsed === 'number' && Number.isInteger(parsed) && parsed >= 1) {
+        return parsed;
+      }
+      return 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  bumpSessionVersion(updatedAt: string): number {
+    const next = this.getSessionVersion() + 1;
+    this.db
+      .prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           value_json = excluded.value_json,
+           updated_at = excluded.updated_at`,
+      )
+      .run('session_version', JSON.stringify(next), updatedAt);
+    return next;
   }
 
   getPublicSettings(): PublicSettings {
@@ -118,84 +210,153 @@ export class MenuDatabase {
 
   upsertWeek(
     week: MenuWeek,
-    imageFilename: string | null,
+    imageFilename: string | null | undefined,
     updatedAt: string,
-  ): void {
+  ): AdminWeeklyMenuRow {
     const validated = MenuWeekSchema.parse(week);
-    this.db
-      .prepare(
-        `INSERT INTO weekly_menus (week_start, week_end, payload_json, image_filename, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(week_start) DO UPDATE SET
-           week_end = excluded.week_end,
-           payload_json = excluded.payload_json,
-           image_filename = excluded.image_filename,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        validated.weekStart,
-        validated.weekEnd,
-        JSON.stringify(validated),
-        imageFilename,
-        updatedAt,
-      );
-  }
+    const payloadJson = JSON.stringify(validated);
 
-  listWeeks(): WeeklyMenuRow[] {
-    const rows = this.db
-      .prepare(
-        `SELECT week_start, week_end, payload_json, image_filename, updated_at
-         FROM weekly_menus
-         ORDER BY week_start ASC`,
-      )
-      .all() as Array<{
-      week_start: string;
-      week_end: string;
-      payload_json: string;
-      image_filename: string | null;
-      updated_at: string;
-    }>;
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      const existing = this.db
+        .prepare(
+          `SELECT week_start, week_end, payload_json, image_filename, revision, updated_at
+           FROM weekly_menus
+           WHERE week_start = ?`,
+        )
+        .get(validated.weekStart) as unknown as RawWeeklyMenuRow | undefined;
 
-    const results: WeeklyMenuRow[] = [];
-    for (const row of rows) {
-      try {
-        const parsed = MenuWeekSchema.safeParse(JSON.parse(row.payload_json));
-        if (parsed.success) {
-          results.push({
-            weekStart: row.week_start,
-            weekEnd: row.week_end,
-            payload: parsed.data,
-            imageFilename: row.image_filename,
-            updatedAt: row.updated_at,
-          });
-        }
-      } catch {
-        // Ignore corrupt JSON rows instead of crashing bootstrap
+      if (existing) {
+        this.db
+          .prepare(
+            `INSERT INTO menu_revisions (week_start, revision, payload_json, image_filename, created_at)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .run(
+            existing.week_start,
+            existing.revision,
+            existing.payload_json,
+            existing.image_filename,
+            existing.updated_at,
+          );
+
+        const nextRevision = existing.revision + 1;
+        const resolvedImageFilename =
+          imageFilename === undefined ? existing.image_filename : imageFilename;
+
+        this.db
+          .prepare(
+            `UPDATE weekly_menus
+             SET week_end = ?, payload_json = ?, image_filename = ?, revision = ?, updated_at = ?
+             WHERE week_start = ?`,
+          )
+          .run(
+            validated.weekEnd,
+            payloadJson,
+            resolvedImageFilename,
+            nextRevision,
+            updatedAt,
+            validated.weekStart,
+          );
+      } else {
+        this.db
+          .prepare(
+            `INSERT INTO weekly_menus (week_start, week_end, payload_json, image_filename, revision, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?)`,
+          )
+          .run(
+            validated.weekStart,
+            validated.weekEnd,
+            payloadJson,
+            imageFilename ?? null,
+            updatedAt,
+          );
       }
+
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
     }
-    return results;
+
+    const updated = this.getAdminWeek(validated.weekStart);
+    if (!updated) {
+      throw new Error(`Failed to read back upserted week ${validated.weekStart}`);
+    }
+    return updated;
   }
 
-  getWeek(weekStart: string): WeeklyMenuRow | null {
+  rollbackWeek(weekStart: string, rolledBackAt: string): AdminWeeklyMenuRow | null {
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      const latestRev = this.db
+        .prepare(
+          `SELECT id, week_start, revision, payload_json, image_filename, created_at
+           FROM menu_revisions
+           WHERE week_start = ?
+           ORDER BY id DESC
+           LIMIT 1`,
+        )
+        .get(weekStart) as unknown as RawRevisionRow | undefined;
+
+      if (!latestRev) {
+        this.db.exec('ROLLBACK;');
+        return null;
+      }
+
+      const parsed = MenuWeekSchema.parse(JSON.parse(latestRev.payload_json));
+
+      this.db
+        .prepare(
+          `INSERT INTO weekly_menus (week_start, week_end, payload_json, image_filename, revision, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(week_start) DO UPDATE SET
+             week_end = excluded.week_end,
+             payload_json = excluded.payload_json,
+             image_filename = excluded.image_filename,
+             revision = excluded.revision,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          parsed.weekStart,
+          parsed.weekEnd,
+          JSON.stringify(parsed),
+          latestRev.image_filename,
+          latestRev.revision,
+          rolledBackAt,
+        );
+
+      this.db.prepare('DELETE FROM menu_revisions WHERE id = ?').run(latestRev.id);
+      this.db.exec('COMMIT;');
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
+    }
+
+    return this.getAdminWeek(weekStart);
+  }
+
+  private getLatestRevisionSummary(weekStart: string): MenuRevisionSummary | null {
     const row = this.db
       .prepare(
-        `SELECT week_start, week_end, payload_json, image_filename, updated_at
-         FROM weekly_menus
-         WHERE week_start = ?`,
+        `SELECT revision, created_at
+         FROM menu_revisions
+         WHERE week_start = ?
+         ORDER BY id DESC
+         LIMIT 1`,
       )
-      .get(weekStart) as
-      | {
-          week_start: string;
-          week_end: string;
-          payload_json: string;
-          image_filename: string | null;
-          updated_at: string;
-        }
-      | undefined;
+      .get(weekStart) as { revision: number; created_at: string } | undefined;
 
     if (!row) {
       return null;
     }
+    return {
+      revision: row.revision,
+      createdAt: row.created_at,
+    };
+  }
+
+  private parseRow(row: RawWeeklyMenuRow): WeeklyMenuRow | null {
     try {
       const parsed = MenuWeekSchema.safeParse(JSON.parse(row.payload_json));
       if (!parsed.success) {
@@ -206,11 +367,67 @@ export class MenuDatabase {
         weekEnd: row.week_end,
         payload: parsed.data,
         imageFilename: row.image_filename,
+        revision: row.revision,
         updatedAt: row.updated_at,
       };
     } catch {
       return null;
     }
+  }
+
+  listWeeks(): WeeklyMenuRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT week_start, week_end, payload_json, image_filename, revision, updated_at
+         FROM weekly_menus
+         ORDER BY week_start ASC`,
+      )
+      .all() as unknown as RawWeeklyMenuRow[];
+
+    const results: WeeklyMenuRow[] = [];
+    for (const row of rows) {
+      const parsed = this.parseRow(row);
+      if (parsed) {
+        results.push(parsed);
+      }
+    }
+    return results;
+  }
+
+  listAdminWeeks(): AdminWeeklyMenuRow[] {
+    return this.listWeeks().map((row) => {
+      const previousRevision = this.getLatestRevisionSummary(row.weekStart);
+      return {
+        ...row,
+        hasPreviousRevision: previousRevision !== null,
+        previousRevision,
+      };
+    });
+  }
+
+  getWeek(weekStart: string): WeeklyMenuRow | null {
+    const row = this.db
+      .prepare(
+        `SELECT week_start, week_end, payload_json, image_filename, revision, updated_at
+         FROM weekly_menus
+         WHERE week_start = ?`,
+      )
+      .get(weekStart) as unknown as RawWeeklyMenuRow | undefined;
+
+    return row ? this.parseRow(row) : null;
+  }
+
+  getAdminWeek(weekStart: string): AdminWeeklyMenuRow | null {
+    const base = this.getWeek(weekStart);
+    if (!base) {
+      return null;
+    }
+    const previousRevision = this.getLatestRevisionSummary(base.weekStart);
+    return {
+      ...base,
+      hasPreviousRevision: previousRevision !== null,
+      previousRevision,
+    };
   }
 
   close(): void {

@@ -15,9 +15,11 @@ Open-source mobile H5/PWA for viewing structured weekly kindergarten menus parse
 - `TZ=America/New_York pnpm test`: Run Vitest suites (pinned to non-China TZ to prove `Asia/Shanghai` independence)
 - `pnpm build`: Production build of all packages and apps
 
-## Coding Standards
+## Coding Standards & Module Design
 
 Read and follow `CODING_STANDARDS.md` before writing or reviewing code.
+
+- **Deep modules over god files or shallow splits** (`codebase-design` skill): When a file accumulates unrelated concerns, extract **deep modules** — substantial implementation hidden behind a small interface at a real seam (e.g., an AI vision parser module, a push delivery engine, or a focused route/storage module). Apply the deletion test: only extract a module when it hides real complexity and earns locality; avoid pass-through wrappers or splitting files just to lower line counts.
 
 ## Agent skills
 

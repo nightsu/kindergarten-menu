@@ -112,6 +112,16 @@ export function getMondayOfWeek(dateStr: string): string {
 }
 
 /**
+ * Resolves the logical target Monday for admin week authoring in Asia/Shanghai:
+ * Mon–Thu -> current week's Monday; Fri–Sun -> next week's Monday.
+ */
+export function getLogicalAdminTargetMonday(nowMs: number): string {
+  const now = getShanghaiDateTime(nowMs);
+  const currentMonday = getMondayOfWeek(now.dateStr);
+  return now.weekday >= 5 ? addDays(currentMonday, 7) : currentMonday;
+}
+
+/**
  * Pure Asia/Shanghai (UTC+8, no DST since 1991) calendar decomposition
  * from an epoch timestamp in milliseconds. Independent of host TZ.
  */

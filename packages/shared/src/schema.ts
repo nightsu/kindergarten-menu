@@ -127,14 +127,23 @@ export const MenuWeekSchema = z
       }
       prevDate = day.date;
     }
+
+    const lastDay = week.days[week.days.length - 1];
+    if (lastDay && week.weekEnd !== lastDay.date) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['weekEnd'],
+        message: `weekEnd (${week.weekEnd}) 必须等于最后一天日期 (${lastDay.date})`,
+      });
+    }
   });
 export type MenuWeek = z.infer<typeof MenuWeekSchema>;
 
 export const PublicSettingsSchema = z.object({
-  siteTitle: z.string().min(1).max(40),
+  siteTitle: z.string().trim().min(1).max(40),
   hideSchoolName: z.boolean(),
   cutoffHour: z.number().int().min(0).max(23),
-  dislikeKeywords: z.array(z.string().min(1).max(20)).max(30),
+  dislikeKeywords: z.array(z.string().trim().min(1).max(20)).max(30),
 });
 export type PublicSettings = z.infer<typeof PublicSettingsSchema>;
 
@@ -168,3 +177,52 @@ export const PublicBootstrapResponseSchema = z.object({
   initialWeek: PublicWeekResponseSchema.nullable(),
 });
 export type PublicBootstrapResponse = z.infer<typeof PublicBootstrapResponseSchema>;
+
+export const FamilyPassRequiredResponseSchema = z.object({
+  error: z.literal('FAMILY_PASS_REQUIRED'),
+  familyPassRequired: z.literal(true),
+  compliance: ComplianceConfigSchema,
+});
+export type FamilyPassRequiredResponse = z.infer<
+  typeof FamilyPassRequiredResponseSchema
+>;
+
+export const AdminSessionResponseSchema = z.object({
+  authenticated: z.boolean(),
+  familyPassEnabled: z.boolean(),
+});
+export type AdminSessionResponse = z.infer<typeof AdminSessionResponseSchema>;
+
+export const MenuRevisionSummarySchema = z.object({
+  revision: z.number().int().min(1),
+  createdAt: z.string(),
+});
+export type MenuRevisionSummary = z.infer<typeof MenuRevisionSummarySchema>;
+
+export const AdminWeekResponseSchema = z.object({
+  week: MenuWeekSchema,
+  imageUrl: z.string().nullable(),
+  revision: z.number().int().min(1),
+  hasPreviousRevision: z.boolean(),
+  previousRevision: MenuRevisionSummarySchema.nullable(),
+  updatedAt: z.string(),
+});
+export type AdminWeekResponse = z.infer<typeof AdminWeekResponseSchema>;
+
+export const AdminWeeksListResponseSchema = z.object({
+  weeks: z.array(AdminWeekResponseSchema),
+});
+export type AdminWeeksListResponse = z.infer<
+  typeof AdminWeeksListResponseSchema
+>;
+
+export const AdminBootstrapResponseSchema = z.object({
+  serverTime: z.number().int(),
+  settings: PublicSettingsSchema,
+  familyPassEnabled: z.boolean(),
+  familyShareUrl: z.string().nullable(),
+  weeks: z.array(AdminWeekResponseSchema),
+});
+export type AdminBootstrapResponse = z.infer<
+  typeof AdminBootstrapResponseSchema
+>;
