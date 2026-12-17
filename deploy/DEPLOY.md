@@ -23,20 +23,20 @@
 
 ## 2. 模式 A：原生 `systemd` + `Nginx` + `Certbot`（推荐）
 
-### 2.1 安装 Node.js 22+ 与 pnpm
+### 2.1 安装 Node.js 24 与 pnpm 11
 
 ```bash
 sudo apt update && sudo apt install -y curl git nginx certbot python3-certbot-nginx
 
-# 确认 Node.js 版本 >= 22.12.0（支持原生 node:sqlite）
+# 确认 Node.js 版本 >= 24.0.0（原生内置 node:sqlite）
 node -v
-# 若未安装 Node.js 22/24：
-# curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+# 若未安装 Node.js 24：
+# curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 # sudo apt install -y nodejs
 
 # 启用 pnpm
 sudo corepack enable
-corepack prepare pnpm@10 --activate
+corepack prepare pnpm@11 --activate
 ```
 
 ### 2.2 拉取代码并构建

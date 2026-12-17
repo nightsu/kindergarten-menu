@@ -19,7 +19,7 @@
   - iPhone 锁屏推送（`Bark`）+ 微信卡片推送（`WxPusher` 主题订阅，无需个人注册微信公众号）；
   - 自动跳过节假日/周末无明日食谱的日期，数据库 `PushDeliveryLog` 去重防重启重发；
   - 可选周日 `20:00` 仅推给管理员 `Bark` 的“下周食谱尚未上传”提醒。
-- **单进程极轻部署**：Node.js 22 原生 `node:sqlite`（WAL 模式 + 零依赖 `VACUUM INTO` 在线热备份），生产内存仅约 `40MB`。
+- **单进程极轻部署**：Node.js 24 原生 `node:sqlite`（WAL 模式 + 零依赖 `VACUUM INTO` 在线热备份），生产内存仅约 `40MB`。
 
 ---
 
@@ -32,7 +32,7 @@
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ 127.0.0.1:3000
 ┌──────────────────────────────────▼───────────────────────────────────┐
-│                 @kabu-menu/server (Hono + Node.js 22)                │
+│                 @kabu-menu/server (Hono + Node.js 24)                │
 │  ├─ Static SPA (/apps/web/dist, AdminPage React.lazy code-split)     │
 │  ├─ Public API (/api/public/*, FamilyPass ?k= gate, sandbox images)  │
 │  ├─ Admin API (/api/admin/*, HMAC cookie, CSRF, Shortcut token)      │
@@ -51,7 +51,7 @@
 
 ## 本地快速启动
 
-环境要求：**Node.js >= 22.12.0**（使用内置 `node:sqlite`）、**pnpm >= 10**。
+环境要求：**Node.js >= 24.0.0**（使用内置 `node:sqlite`）、**pnpm >= 11**。
 
 ```bash
 git clone https://github.com/nightsu/kindergarten-menu.git

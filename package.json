@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.12.0",
-    "pnpm": ">=10.0.0"
+    "node": ">=24.0.0",
+    "pnpm": ">=11.0.0"
   },
   "scripts": {
-    "dev:server": "pnpm --filter @kabu-menu/server dev",
-    "dev:web": "pnpm --filter @kabu-menu/web dev",
+    "dev:server": "pnpm --filter @kabu-menu/shared build && pnpm --filter @kabu-menu/server dev",
+    "dev:web": "pnpm --filter @kabu-menu/shared build && pnpm --filter @kabu-menu/web dev",
     "backup": "pnpm --filter @kabu-menu/server backup --",
     "check:hygiene": "node scripts/check-oss-hygiene.mjs",
     "check": "pnpm -r run typecheck && oxlint --deny-warnings packages apps && pnpm run check:hygiene",
