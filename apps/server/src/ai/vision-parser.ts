@@ -342,8 +342,6 @@ export const defaultVisionTextGenerator: VisionTextGenerator = async (req) => {
     baseURL: req.modelConfig.baseUrl,
   });
 
-  const dataUrl = `data:${req.mimeType};base64,${Buffer.from(req.imageBytes).toString('base64')}`;
-
   const result = await generateText({
     model: provider.chatModel(req.modelConfig.model),
     system: req.systemPrompt,
@@ -360,8 +358,8 @@ export const defaultVisionTextGenerator: VisionTextGenerator = async (req) => {
         content: [
           { type: 'text', text: req.userPrompt },
           {
-            type: 'image',
-            image: dataUrl,
+            type: 'file',
+            data: req.imageBytes,
             mediaType: req.mimeType,
           },
         ],
