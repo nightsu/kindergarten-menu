@@ -430,33 +430,34 @@ export function AdminPreferencesTab({
             />
           </div>
 
-          <div className={styles.row}>
-            <div className={styles.rowCopy}>
-              <p id="sw-sunday" className={styles.rowTitle}>
-                周日缺菜单管理员提醒 ({sundayReminderTime})
-              </p>
-              <p className={styles.rowDesc}>
-                周日晚若未上传下周食谱，仅发给 BARK_ADMIN_KEYS 提醒管理员
-              </p>
+          <div className={styles.rowStack}>
+            <div className={styles.rowTop}>
+              <div className={styles.rowCopy}>
+                <p id="sw-sunday" className={styles.rowTitle}>
+                  周日缺菜单管理员提醒 ({sundayReminderTime})
+                </p>
+                <p id="sw-sunday-desc" className={styles.rowDesc}>
+                  周日晚若未上传下周食谱，仅发给 BARK_ADMIN_KEYS 提醒管理员
+                </p>
+              </div>
+              <Switch
+                aria-labelledby="sw-sunday"
+                aria-describedby="sw-sunday-desc"
+                checked={sundayReminderEnabled}
+                onCheckedChange={setSundayReminderEnabled}
+              />
             </div>
-            <Switch
-              aria-labelledby="sw-sunday"
-              checked={sundayReminderEnabled}
-              onCheckedChange={setSundayReminderEnabled}
-            />
-          </div>
-
-          {sundayReminderEnabled ? (
-            <div className={styles.row}>
+            {sundayReminderEnabled ? (
               <TimePicker
-                label="周日缺菜单提醒时间"
+                label="提醒时间"
                 value={sundayReminderTime}
                 onChange={setSundayReminderTime}
                 minuteStep={15}
                 format="24h"
+                className={styles.inlineTimePicker}
               />
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           <div className={styles.row}>
             <div className={styles.rowCopy}>
