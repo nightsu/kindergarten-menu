@@ -327,16 +327,7 @@ export function AdminWeekPreview({
                   return (
                     <li
                       key={`${dish.name}-${dishIdx}`}
-                      className={[
-                        styles.dishItem,
-                        showAllergy
-                          ? styles.dishItemAllergy
-                          : showDislike
-                            ? styles.dishItemAlert
-                            : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
+                      className={styles.dishItem}
                     >
                       <div className={styles.dishMain}>
                         <span
@@ -363,6 +354,7 @@ export function AdminWeekPreview({
                                     tone="danger"
                                     size="sm"
                                     pill
+                                    outline
                                     icon={
                                       <ShieldAlert size={11} strokeWidth={1.85} />
                                     }

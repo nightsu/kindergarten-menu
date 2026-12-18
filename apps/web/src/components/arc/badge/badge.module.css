@@ -53,8 +53,8 @@
 .body { display: flex; align-items: center; }
 .content { position: relative; display: flex; width: max-content; align-items: center; gap: var(--badge-gap); }
 .label, .glyph { position: relative; display: inline-flex; align-items: center; }
-/* Trim the line box to cap height and baseline, so flex centring puts the letters on the badge's optical centre at every size. */
-.text { display: block; text-box: trim-both cap alphabetic; }
+/* Use normal CJK-safe line height inside pills so descending strokes (e.g. 吃, 敏, g) are never clipped on iOS Safari. */
+.text { display: block; line-height: 1.25; }
 
 .icon {
   position: relative;

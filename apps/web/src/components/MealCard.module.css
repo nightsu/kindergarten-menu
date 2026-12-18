@@ -137,24 +137,6 @@
   border-bottom: none;
 }
 
-.itemAllergy {
-  margin-inline: calc(var(--space-2) * -1);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--danger) 8%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--border));
-  border-bottom-color: color-mix(in oklab, var(--danger) 30%, var(--border));
-}
-
-.itemAlert {
-  margin-inline: calc(var(--space-2) * -1);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--warning) 8%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--warning) 28%, var(--border));
-  border-bottom-color: color-mix(in oklab, var(--warning) 28%, var(--border));
-}
-
 .dishRow {
   display: flex;
   flex-wrap: wrap;
@@ -221,18 +203,6 @@
   gap: var(--space-1);
   max-width: 100%;
   min-width: 0;
-}
-
-.alertPills > * {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.alertPills span {
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .dishName {

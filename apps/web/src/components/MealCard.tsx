@@ -177,19 +177,7 @@ export function MealCard({
             Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
 
           return (
-            <li
-              key={`${dish.name}-${idx}`}
-              className={[
-                styles.item,
-                showAllergy
-                  ? styles.itemAllergy
-                  : showDislike
-                    ? styles.itemAlert
-                    : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
+            <li key={`${dish.name}-${idx}`} className={styles.item}>
               <div className={styles.dishRow}>
                 <div className={styles.dishLead}>
                   <span
@@ -217,6 +205,7 @@ export function MealCard({
                         tone="danger"
                         size="md"
                         pill
+                        outline
                         icon={<ShieldAlert size={12} strokeWidth={1.85} />}
                         title={`过敏预警：含「${rawAllergyText}」`}
                         aria-label={`过敏 · ${rawAllergyText}`}

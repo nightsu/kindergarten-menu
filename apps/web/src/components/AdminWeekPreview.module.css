@@ -127,24 +127,6 @@
   border-bottom: none;
 }
 
-.dishItemAllergy {
-  margin-inline: calc(var(--space-2) * -1);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--danger) 8%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--border));
-  border-bottom-color: color-mix(in oklab, var(--danger) 30%, var(--border));
-}
-
-.dishItemAlert {
-  margin-inline: calc(var(--space-2) * -1);
-  padding-inline: var(--space-2);
-  border-radius: var(--radius-control);
-  background: color-mix(in oklab, var(--warning) 8%, var(--surface));
-  border: 1px solid color-mix(in oklab, var(--warning) 28%, var(--border));
-  border-bottom-color: color-mix(in oklab, var(--warning) 28%, var(--border));
-}
-
 .dishMain {
   display: flex;
   align-items: flex-start;
@@ -206,20 +188,6 @@
   gap: var(--space-1);
   max-width: 100%;
   min-width: 0;
-}
-
-.dishAlertPills > *,
-.dishMeta > * {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.dishAlertPills span,
-.dishMeta span {
-  max-width: 100%;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .altHint {
