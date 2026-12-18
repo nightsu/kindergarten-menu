@@ -407,8 +407,8 @@ export function AdminMenusTab({
                 tone="danger"
                 label="丢弃草稿"
                 icon={<Trash2 size={14} strokeWidth={1.75} />}
-                prompt="确认丢弃这份草稿吗？"
-                confirmLabel="确认丢弃"
+                prompt="确认丢弃草稿？"
+                confirmLabel="丢弃"
                 cancelLabel="保留"
                 pendingLabel="删除中"
                 doneLabel="已丢弃"
@@ -627,8 +627,8 @@ export function AdminMenusTab({
                   tone="danger"
                   label="删除该周"
                   icon={<Trash2 size={14} strokeWidth={1.75} />}
-                  prompt={`确认删除 ${formatWeekRange(activePublished.week)} 的已发布食谱吗？`}
-                  confirmLabel="确认删除"
+                  prompt={`删除 ${formatWeekRange(activePublished.week)}？`}
+                  confirmLabel="删除"
                   cancelLabel="取消"
                   pendingLabel="删除中"
                   doneLabel="已删除"
