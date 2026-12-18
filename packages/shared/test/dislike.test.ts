@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchDislikes } from '../src/dislike.js';
+import { matchDietaryProfile, matchDislikes } from '../src/dislike.js';
 
 describe('Seam 1: DislikeRadar (matchDislikes)', () => {
   it('matches keywords in DishItem.name and DishItem.allergyAlt while ignoring DishItem.note', () => {
@@ -52,5 +52,21 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
     expect(res.matchedKeywords).toEqual(['KIWI']);
     expect(res.matchedInName).toBe(true);
     expect(res.matchedInAlt).toBe(true);
+  });
+
+  it('matchDietaryProfile prioritizes allergyKeywords over dislikeKeywords and ignores note', () => {
+    const dish = {
+      name: '菠萝芒果虾仁沙拉',
+      allergyAlt: '清炒时蔬',
+      note: '不含花生',
+      truncated: false,
+    };
+    const res = matchDietaryProfile(dish, {
+      allergyKeywords: ['芒果', '虾', '花生'],
+      dislikeKeywords: ['芒果', '菠萝'],
+    });
+    expect(res.hasAnyMatch).toBe(true);
+    expect(res.allergy.matchedKeywords).toEqual(['芒果', '虾']);
+    expect(res.dislike.matchedKeywords).toEqual(['菠萝']);
   });
 });

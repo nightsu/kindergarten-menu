@@ -147,16 +147,62 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
 
     const retryResult = await generator.populateWeekAdvice({
       week,
+      allergyKeywords: ['花生', '芒果'],
       dislikeKeywords: ['菠萝', '苦瓜'],
     });
     expect(retryResult.modelUsed).toBe('deepseek-flash');
     expect(retryResult.retried).toBe(true);
     expect(retryResult.usedFallback).toBe(false);
+    expect(retryCalls[0]?.userPrompt).toContain('花生');
+    expect(retryCalls[0]?.userPrompt).toContain('芒果');
+    expect(retryCalls[0]?.userPrompt).toContain('同源衍生食材');
     expect(retryCalls[0]?.userPrompt).toContain('菠萝');
     expect(retryCalls[0]?.userPrompt).toContain('苦瓜');
     expect(retryCalls[1]?.userPrompt).toContain('JSON.parse');
     expect(retryResult.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
     expect(retryResult.week.days[1]?.homeAdvice).toBeNull();
+
+    // Scenario 1b: Rejects & retries when AI accidentally recommends an allergy derivative ("酸奶" when allergic to "牛奶")
+    let derivativeAttempts = 0;
+    const derivativeGen = vi.fn(async (req: AdviceCompletionRequest) => {
+      derivativeAttempts += 1;
+      if (derivativeAttempts === 1) {
+        return validResponseJson; // SAMPLE_ADVICE contains "酸奶"
+      }
+      expect(req.userPrompt).toContain('违反过敏/忌口规避红线');
+      expect(req.userPrompt).toContain('酸奶');
+      return JSON.stringify({
+        days: {
+          '2026-12-14': {
+            headline: '宜补清蒸鲈鱼与绿叶菜 · 晚餐少吃猪肉重油',
+            summary: SAMPLE_ADVICE.summary,
+            shouldEat: ['清蒸鲈鱼补优质蛋白', '蒜蓉西兰花补维 C'],
+            avoidOrLess: SAMPLE_ADVICE.avoidOrLess,
+          },
+        },
+      });
+    });
+    const derivativeGenerator = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'primaryAdvice',
+          apiKey: 'sk-primary',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-flash',
+        },
+        fallback: null,
+      },
+      derivativeGen,
+    );
+    const safeResult = await derivativeGenerator.populateWeekAdvice({
+      week,
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(safeResult.retried).toBe(true);
+    expect(safeResult.week.days[0]?.homeAdvice?.shouldEat.join(' ')).not.toContain(
+      '酸奶',
+    );
 
     // Scenario 2: Primary fails both attempts (Zod violation: empty shouldEat), fallback recovers
     const fallbackCalls: AdviceCompletionRequest[] = [];

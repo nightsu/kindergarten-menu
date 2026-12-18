@@ -1,0 +1,671 @@
+import {
+  Calendar,
+  Check,
+  Image as ImageIcon,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Alert } from '@/components/arc/alert/alert';
+import { Badge } from '@/components/arc/badge/badge';
+import { Button } from '@/components/arc/button/button';
+import { Checkbox } from '@/components/arc/checkbox/checkbox';
+import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph';
+import { DatePicker } from '@/components/arc/date-picker/date-picker';
+import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import {
+  FileDropzone,
+  type FileDropzoneItem,
+} from '@/components/arc/file-dropzone/file-dropzone';
+import { UsageMeter } from '@/components/arc/usage-meter/usage-meter';
+import {
+  computeDraftWarnings,
+  diffDays,
+  getMondayOfWeek,
+  getShanghaiDateTime,
+  reanchorMenuWeekToMonday,
+  type AdminDraftsListResponse,
+  type AdminWeekResponse,
+  type DraftWarning,
+  type MenuDraftResponse,
+  type MenuWeek,
+} from '@kabu-menu/shared';
+import { formatWeekRange as formatDateWeekRange } from '../lib/url.js';
+import {
+  calendarDateToLocalDate,
+  localDateToCalendarDate,
+} from '../lib/date-picker-adapter.js';
+import {
+  formatFileSizeKb,
+  prepareMenuImageForUpload,
+  type PreparedMenuImage,
+} from '../lib/image-prep.js';
+import styles from './AdminMenusTab.module.css';
+import { AdminWeekPreview } from './AdminWeekPreview.js';
+import { ImageLightbox } from './ImageLightbox.js';
+
+export interface AdminMenusTabProps {
+  serverTime: number;
+  drafts: MenuDraftResponse[];
+  dailyQuota: AdminDraftsListResponse['dailyQuota'] | null;
+  publishedWeeks: AdminWeekResponse[];
+  onUploadAndParse: (params: {
+    blob: Blob;
+    filename: string;
+  }) => Promise<MenuDraftResponse | null>;
+  onPublishDraft: (
+    draftId: string,
+    week: MenuWeek,
+    options: { pushImmediately: boolean },
+  ) => Promise<void>;
+  onDeleteDraft: (draftId: string) => Promise<void>;
+  onGenerateAdvice: (
+    week: MenuWeek,
+  ) => Promise<{ week: MenuWeek; modelUsed: string }>;
+  onSavePublishedWeek: (
+    week: MenuWeek,
+    noticeTitle?: string,
+    noticeText?: string,
+  ) => Promise<void>;
+  onDeletePublishedWeek: (weekStart: string) => Promise<void>;
+}
+
+function formatWeekRange(week: MenuWeek): string {
+  return formatDateWeekRange(week.weekStart, week.weekEnd);
+}
+
+function getRelativeWeekTag(
+  weekStart: string,
+  currentMonday: string,
+): { label: string; tone: 'info' | 'success' | 'neutral' } | null {
+  const delta = diffDays(currentMonday, weekStart);
+  if (delta === 0) return { label: '本周', tone: 'success' };
+  if (delta === 7) return { label: '下周', tone: 'info' };
+  if (delta === -7) return { label: '上周', tone: 'neutral' };
+  return null;
+}
+
+function warningMeta(warning: DraftWarning): {
+  tone: 'warning' | 'info';
+  title: string;
+} {
+  switch (warning.type) {
+    case 'date_mismatch':
+      return { tone: 'warning', title: '原图日期与目标周可能不符' };
+    case 'truncated_text':
+      return { tone: 'warning', title: '检测到疑似截断文字' };
+    case 'duplicate_dish':
+      return { tone: 'info', title: '同日不同餐次出现同名菜品' };
+  }
+}
+
+export function AdminMenusTab({
+  serverTime,
+  drafts,
+  dailyQuota,
+  publishedWeeks,
+  onUploadAndParse,
+  onPublishDraft,
+  onDeleteDraft,
+  onGenerateAdvice,
+  onSavePublishedWeek,
+  onDeletePublishedWeek,
+}: AdminMenusTabProps) {
+  const currentMonday = useMemo(() => {
+    const shanghai = getShanghaiDateTime(serverTime);
+    return getMondayOfWeek(shanghai.dateStr);
+  }, [serverTime]);
+
+  const [lastPrep, setLastPrep] = useState<PreparedMenuImage | null>(null);
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(
+    () => drafts[0]?.id ?? null,
+  );
+  const [draftEdits, setDraftEdits] = useState<Record<string, MenuWeek>>({});
+  const [showDateAdjust, setShowDateAdjust] = useState(false);
+  const [pushImmediately, setPushImmediately] = useState(false);
+  const [publishingDraft, setPublishingDraft] = useState(false);
+  const [generatingDraftAdvice, setGeneratingDraftAdvice] = useState(false);
+
+  // Published week selection: default to current week ([本周]) if published, else newest week
+  const [selectedPublishedStart, setSelectedPublishedStart] = useState<
+    string | null
+  >(() => {
+    const hasCurrent = publishedWeeks.some(
+      (w) => w.week.weekStart === currentMonday,
+    );
+    if (hasCurrent) return currentMonday;
+    return publishedWeeks[publishedWeeks.length - 1]?.week.weekStart ?? null;
+  });
+  const [regeneratingPublished, setRegeneratingPublished] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    title: string;
+  } | null>(null);
+
+  const activeDraft =
+    drafts.find((d) => d.id === selectedDraftId) ?? drafts[0] ?? null;
+  const activeDraftWeek = activeDraft
+    ? (draftEdits[activeDraft.id] ?? activeDraft.week)
+    : null;
+  const activeDraftWarnings = useMemo(
+    () => (activeDraftWeek ? computeDraftWarnings(activeDraftWeek) : []),
+    [activeDraftWeek],
+  );
+  const draftOverwritesExisting = activeDraftWeek
+    ? publishedWeeks.some(
+        (w) => w.week.weekStart === activeDraftWeek.weekStart,
+      )
+    : false;
+
+  const sortedPublishedWeeks = useMemo(
+    () =>
+      [...publishedWeeks].sort((a, b) =>
+        b.week.weekStart.localeCompare(a.week.weekStart),
+      ),
+    [publishedWeeks],
+  );
+
+  const activePublished =
+    publishedWeeks.find((w) => w.week.weekStart === selectedPublishedStart) ??
+    publishedWeeks.find((w) => w.week.weekStart === currentMonday) ??
+    sortedPublishedWeeks[0] ??
+    null;
+
+  const handleDropzoneUpload = async (
+    item: FileDropzoneItem,
+    { onProgress }: { onProgress: (percent: number) => void; signal: AbortSignal },
+  ): Promise<void> => {
+    if (!item.file) {
+      throw new Error('未读取到图片文件');
+    }
+    onProgress(15);
+    const prepared = await prepareMenuImageForUpload(item.file);
+    setLastPrep(prepared);
+    onProgress(40);
+
+    const created = await onUploadAndParse({
+      blob: prepared.blob,
+      filename: prepared.filename,
+    });
+
+    if (!created) {
+      throw new Error('AI 视觉识别未完成，请查看上方提示后重试');
+    }
+    onProgress(100);
+    setSelectedDraftId(created.id);
+    setShowDateAdjust(false);
+  };
+
+  const handlePublishActiveDraft = async () => {
+    if (!activeDraft || !activeDraftWeek) {
+      return;
+    }
+    const publishedDraftId = activeDraft.id;
+    setPublishingDraft(true);
+    try {
+      await onPublishDraft(publishedDraftId, activeDraftWeek, {
+        pushImmediately,
+      });
+      setDraftEdits((prev) => {
+        const next = { ...prev };
+        delete next[publishedDraftId];
+        return next;
+      });
+      setSelectedPublishedStart(activeDraftWeek.weekStart);
+      setPushImmediately(false);
+      setShowDateAdjust(false);
+    } catch {
+      // Parent AdminPage surfaces error notice
+    } finally {
+      setPublishingDraft(false);
+    }
+  };
+
+  const handleRegenerateDraftAdvice = async () => {
+    if (!activeDraft || !activeDraftWeek) {
+      return;
+    }
+    setGeneratingDraftAdvice(true);
+    try {
+      const result = await onGenerateAdvice(activeDraftWeek);
+      setDraftEdits((prev) => ({
+        ...prev,
+        [activeDraft.id]: result.week,
+      }));
+    } catch {
+      // Parent AdminPage surfaces error notice
+    } finally {
+      setGeneratingDraftAdvice(false);
+    }
+  };
+
+  const handleRegeneratePublishedAdvice = async () => {
+    if (!activePublished) {
+      return;
+    }
+    setRegeneratingPublished(true);
+    try {
+      const result = await onGenerateAdvice(activePublished.week);
+      await onSavePublishedWeek(
+        result.week,
+        '回家营养建议已更新',
+        `已生成并更新本周 AI 回家营养建议（${result.modelUsed}）。`,
+      );
+    } catch {
+      // Parent AdminPage surfaces error notice
+    } finally {
+      setRegeneratingPublished(false);
+    }
+  };
+
+  return (
+    <div className={styles.stack}>
+      {/* Zone A: Zero-Date-Picker AI Upload */}
+      <section aria-labelledby="upload-zone-heading" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <div>
+            <h2 id="upload-zone-heading" className={styles.sectionTitle}>
+              上传食谱图一键识别
+            </h2>
+            <p className={styles.sectionDesc}>
+              无需手动选日期 — AI 自动识别图片归属周、五餐菜品与回家营养建议
+            </p>
+          </div>
+          {dailyQuota ? (
+            <div className={styles.quotaWrap}>
+              <UsageMeter
+                label="今日 AI 识图配额"
+                unit=" 次"
+                decimals={0}
+                freeLabel="剩余"
+                overLabel="超出"
+                limit={dailyQuota.limit}
+                segments={[
+                  {
+                    id: 'used',
+                    label: '已用',
+                    value: dailyQuota.used,
+                  },
+                ]}
+              />
+            </div>
+          ) : null}
+        </div>
+
+        <FileDropzone
+          accept="image/jpeg,image/png,image/webp,image/*"
+          multiple={false}
+          maxFiles={3}
+          maxSize={10 * 1024 * 1024}
+          compactAt={1}
+          label="拖放、点击选图或粘贴老师发的周食谱图"
+          description="支持 JPG、PNG、WebP，单张最大 10 MB，客户端自动压缩并清除拍摄隐私"
+          dropLabel="松开即可开始 AI 识别"
+          note="识别约需 10–25 秒，完成后在下方预览确认即可发布"
+          onUpload={handleDropzoneUpload}
+        />
+
+        {lastPrep ? (
+          <p className={styles.prepNote}>
+            已预处理：{lastPrep.originalWidth}×{lastPrep.originalHeight} (
+            {formatFileSizeKb(lastPrep.originalBytes)}) →{' '}
+            {lastPrep.preparedWidth}×{lastPrep.preparedHeight} JPEG (
+            {formatFileSizeKb(lastPrep.preparedBytes)})
+          </p>
+        ) : null}
+      </section>
+
+      {/* Zone B: Pending Draft Confirmation Card (shown ONLY when drafts exist) */}
+      {activeDraft && activeDraftWeek ? (
+        <section
+          aria-labelledby="pending-draft-heading"
+          className={[styles.section, styles.draftSection].join(' ')}
+        >
+          <div className={styles.sectionHeader}>
+            <div className={styles.draftHeadingBlock}>
+              <div className={styles.titleLine}>
+                <h2 id="pending-draft-heading" className={styles.sectionTitle}>
+                  待确认发布：{formatWeekRange(activeDraftWeek)}
+                </h2>
+                {(() => {
+                  const rel = getRelativeWeekTag(
+                    activeDraftWeek.weekStart,
+                    currentMonday,
+                  );
+                  return rel ? (
+                    <Badge size="sm" tone={rel.tone} pill>
+                      {rel.label}
+                    </Badge>
+                  ) : null;
+                })()}
+                {draftOverwritesExisting ? (
+                  <Badge size="sm" tone="warning" pill>
+                    已存在，发布将覆盖更新
+                  </Badge>
+                ) : null}
+              </div>
+              <p className={styles.sectionDesc}>
+                识别模型：{activeDraft.modelUsed}
+                {activeDraftWeek.headerDateText
+                  ? ` · 原图表头：${activeDraftWeek.headerDateText}`
+                  : ''}
+              </p>
+            </div>
+
+            <div className={styles.toolbarActions}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setShowDateAdjust((v) => !v)}
+              >
+                <Calendar
+                  size={14}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className={styles.buttonIcon}
+                />
+                {showDateAdjust ? '收起改期' : '归属周不对？点此改期'}
+              </Button>
+              {activeDraft.imageUrl ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    setLightboxImage({
+                      url: activeDraft.imageUrl ?? '',
+                      title: `草稿原图 (${activeDraftWeek.weekStart})`,
+                    })
+                  }
+                >
+                  <ImageIcon
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className={styles.buttonIcon}
+                  />
+                  查看原图
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={generatingDraftAdvice}
+                onClick={() => void handleRegenerateDraftAdvice()}
+              >
+                <Sparkles
+                  size={14}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className={styles.buttonIcon}
+                />
+                重算回家建议
+              </Button>
+              <ConfirmMorph
+                tone="danger"
+                label="丢弃草稿"
+                icon={<Trash2 size={14} strokeWidth={1.75} />}
+                prompt="确认丢弃这份草稿吗？"
+                confirmLabel="确认丢弃"
+                cancelLabel="保留"
+                pendingLabel="删除中"
+                doneLabel="已丢弃"
+                onConfirm={() => onDeleteDraft(activeDraft.id)}
+              />
+            </div>
+          </div>
+
+          {drafts.length > 1 ? (
+            <div className={styles.weekPills} role="group" aria-label="切换待确认草稿">
+              {drafts.map((item) => {
+                const isSelected = item.id === activeDraft.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    className={[
+                      styles.weekPill,
+                      isSelected ? styles.weekPillActive : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={() => {
+                      setSelectedDraftId(item.id);
+                      setShowDateAdjust(false);
+                    }}
+                  >
+                    <span>{formatWeekRange(item.week)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {showDateAdjust ? (
+            <div className={styles.dateAdjustBox}>
+              <DatePicker
+                label="重新指定归属周一"
+                locale="zh-CN"
+                showToday
+                value={calendarDateToLocalDate(activeDraftWeek.weekStart)}
+                onChange={(picked) => {
+                  if (!picked) return;
+                  const newMonday = getMondayOfWeek(
+                    localDateToCalendarDate(picked),
+                  );
+                  setDraftEdits((prev) => ({
+                    ...prev,
+                    [activeDraft.id]: reanchorMenuWeekToMonday(
+                      activeDraftWeek,
+                      newMonday,
+                    ),
+                  }));
+                }}
+                description="选中任意日期将自动对齐至该周周一，并同步重排本周每一天的日期"
+              />
+            </div>
+          ) : null}
+
+          {activeDraftWarnings.length > 0 ? (
+            <div className={styles.warningsStack}>
+              {activeDraftWarnings.map((warning, idx) => {
+                const meta = warningMeta(warning);
+                return (
+                  <Alert
+                    key={`${warning.type}-${warning.date ?? ''}-${idx}`}
+                    tone={meta.tone}
+                    title={meta.title}
+                  >
+                    {warning.message}
+                  </Alert>
+                );
+              })}
+            </div>
+          ) : null}
+
+          <AdminWeekPreview
+            key={`${activeDraft.id}-${activeDraftWeek.weekStart}`}
+            week={activeDraftWeek}
+            saveDishLabel="更新预览"
+            onUpdateWeek={(nextWeek) => {
+              setDraftEdits((prev) => ({
+                ...prev,
+                [activeDraft.id]: nextWeek,
+              }));
+            }}
+          />
+
+          <div className={styles.publishBar}>
+            <Checkbox
+              checked={pushImmediately}
+              onCheckedChange={(checked) =>
+                setPushImmediately(checked === true)
+              }
+              label="发布后立即推送明日预告通知"
+            />
+            <Button
+              type="button"
+              size="lg"
+              loading={publishingDraft}
+              onClick={() => void handlePublishActiveDraft()}
+            >
+              <Check
+                size={16}
+                strokeWidth={2}
+                aria-hidden="true"
+                className={styles.buttonIcon}
+              />
+              确认无误并发布
+            </Button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* Zone C: Published Weeks Clean List & Preview */}
+      <section aria-labelledby="published-weeks-heading" className={styles.section}>
+        <div className={styles.sectionHeader}>
+          <div>
+            <h2 id="published-weeks-heading" className={styles.sectionTitle}>
+              已发布周食谱 ({publishedWeeks.length})
+            </h2>
+            <p className={styles.sectionDesc}>
+              点选任意周次即可预览菜品、点击单道菜右侧铅笔微调错字，或一键重算回家营养建议
+            </p>
+          </div>
+        </div>
+
+        {sortedPublishedWeeks.length === 0 || !activePublished ? (
+          <EmptyState
+            icon={<Sparkles size={22} strokeWidth={1.75} />}
+            title="暂无已发布周食谱"
+            description="在上方上传一张幼儿园周食谱图片，AI 识别后点击「确认无误并发布」即可上线。"
+          />
+        ) : (
+          <>
+            <div className={styles.weekPills} role="group" aria-label="选择已发布周食谱">
+              {sortedPublishedWeeks.map((row) => {
+                const isSelected =
+                  row.week.weekStart === activePublished.week.weekStart;
+                const rel = getRelativeWeekTag(
+                  row.week.weekStart,
+                  currentMonday,
+                );
+                return (
+                  <button
+                    key={row.week.weekStart}
+                    type="button"
+                    aria-pressed={isSelected}
+                    className={[
+                      styles.weekPill,
+                      isSelected ? styles.weekPillActive : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={() => setSelectedPublishedStart(row.week.weekStart)}
+                  >
+                    <span>{formatWeekRange(row.week)}</span>
+                    {rel ? (
+                      <Badge size="sm" tone={rel.tone} pill>
+                        {rel.label}
+                      </Badge>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={styles.publishedToolbar}>
+              <div className={styles.publishedMeta}>
+                <span className={styles.publishedTitle}>
+                  {formatWeekRange(activePublished.week)}
+                </span>
+                <Badge size="sm" tone="neutral">
+                  v{activePublished.revision}
+                </Badge>
+              </div>
+              <div className={styles.toolbarActions}>
+                {activePublished.imageUrl ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      setLightboxImage({
+                        url: activePublished.imageUrl ?? '',
+                        title: `食谱原图 (${activePublished.week.weekStart})`,
+                      })
+                    }
+                  >
+                    <ImageIcon
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                      className={styles.buttonIcon}
+                    />
+                    查看原图
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={regeneratingPublished}
+                  onClick={() => void handleRegeneratePublishedAdvice()}
+                >
+                  <Sparkles
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                    className={styles.buttonIcon}
+                  />
+                  重算回家建议
+                </Button>
+                <ConfirmMorph
+                  tone="danger"
+                  label="删除该周"
+                  icon={<Trash2 size={14} strokeWidth={1.75} />}
+                  prompt={`确认删除 ${formatWeekRange(activePublished.week)} 的已发布食谱吗？`}
+                  confirmLabel="确认删除"
+                  cancelLabel="取消"
+                  pendingLabel="删除中"
+                  doneLabel="已删除"
+                  onConfirm={async () => {
+                    const deletedWeekStart = activePublished.week.weekStart;
+                    await onDeletePublishedWeek(deletedWeekStart);
+                    setSelectedPublishedStart((prev) =>
+                      prev === deletedWeekStart ? null : prev,
+                    );
+                  }}
+                />
+              </div>
+            </div>
+
+            <AdminWeekPreview
+              key={activePublished.week.weekStart}
+              week={activePublished.week}
+              saveDishLabel="保存修改"
+              onUpdateWeek={(nextWeek) =>
+                onSavePublishedWeek(
+                  nextWeek,
+                  '菜品已更新',
+                  `已保存 ${formatWeekRange(nextWeek)} 的单道菜品微调。`,
+                )
+              }
+            />
+          </>
+        )}
+      </section>
+
+      {lightboxImage ? (
+        <ImageLightbox
+          imageUrl={lightboxImage.url}
+          title={lightboxImage.title}
+          onClose={() => setLightboxImage(null)}
+        />
+      ) : null}
+    </div>
+  );
+}

@@ -1,5 +1,6 @@
 import {
   addDays,
+  dayHasServedDishes,
   getShanghaiDateTime,
   type MenuDay,
   type MenuWeek,
@@ -16,7 +17,9 @@ import {
   buildAdminLink,
   buildMenuDeepLink,
   formatMissingUploadReminder,
+  formatTodayMorningMessage,
   formatTomorrowMenuMessage,
+  type FormattedPushMessage,
 } from './formatter.js';
 
 export interface PushEnvConfig {
@@ -123,6 +126,7 @@ export interface PushEngineOptions {
 }
 
 export interface ScheduledTickSummary {
+  morningToday: PushDispatchResponse | null;
   dailyPreview: PushDispatchResponse | null;
   sundayReminder: PushChannelDeliveryResult | null;
 }
@@ -202,6 +206,20 @@ export class PushEngine {
       const pushSettings = this.db.getPushSettings();
       const tomorrowDate = addDays(shanghai.dateStr, 1);
 
+      let morningToday: PushDispatchResponse | null = null;
+      if (
+        pushSettings.morningPushEnabled &&
+        isWithinScheduleWindow(
+          currentMinutes,
+          parseHhMmMinutes(pushSettings.morningPushTime),
+        )
+      ) {
+        morningToday = await this.dispatchMorningTodayIfNeeded(
+          shanghai.dateStr,
+          nowMs,
+        );
+      }
+
       let dailyPreview: PushDispatchResponse | null = null;
       if (
         pushSettings.dailyPushEnabled &&
@@ -232,7 +250,7 @@ export class PushEngine {
         );
       }
 
-      return { dailyPreview, sundayReminder };
+      return { morningToday, dailyPreview, sundayReminder };
     });
   }
 
@@ -244,7 +262,7 @@ export class PushEngine {
       const shanghai = getShanghaiDateTime(nowMs);
       const tomorrowDate = addDays(shanghai.dateStr, 1);
       const found = this.findDayByDate(tomorrowDate);
-      if (!found) {
+      if (!found || !dayHasServedDishes(found.day)) {
         const missingDetail = `明日（${tomorrowDate}）暂无已发布食谱，未发送推送`;
         return {
           targetDate: tomorrowDate,
@@ -266,7 +284,7 @@ export class PushEngine {
       }
 
       const todayFound = this.findDayByDate(shanghai.dateStr);
-      const results = await this.deliverMenuPreview({
+      const results = await this.deliverTomorrowPreview({
         tomorrowDay: found.day,
         tomorrowWeek: found.week,
         todayDay: todayFound?.day ?? null,
@@ -304,10 +322,10 @@ export class PushEngine {
   ): Promise<PushDispatchResponse> {
     const shanghai = getShanghaiDateTime(nowMs);
     const tomorrowDate = addDays(shanghai.dateStr, 1);
-    const target =
-      this.findDayByDate(tomorrowDate) ?? this.findLatestPublishedDay();
+    const publicSettings = this.db.getPublicSettings();
+    const servedDays = this.listServedPublishedDays();
 
-    if (!target) {
+    if (servedDays.length === 0) {
       const sampleDay: MenuDay = {
         date: tomorrowDate,
         weekday: getShanghaiDateTime(nowMs + 24 * 60 * 60 * 1000).weekday,
@@ -337,7 +355,7 @@ export class PushEngine {
         days: [sampleDay],
       };
 
-      const results = await this.deliverMenuPreview({
+      const results = await this.deliverTomorrowPreview({
         tomorrowDay: sampleDay,
         tomorrowWeek: sampleWeek,
         todayDay: null,
@@ -351,23 +369,102 @@ export class PushEngine {
       return { targetDate: tomorrowDate, results };
     }
 
-    const todayFound = this.findDayByDate(shanghai.dateStr);
-    const results = await this.deliverMenuPreview({
-      tomorrowDay: target.day,
-      tomorrowWeek: target.week,
+    const todayEntry =
+      servedDays.find((item) => item.day.date === shanghai.dateStr) ?? null;
+    const tomorrowEntry =
+      servedDays.find((item) => item.day.date === tomorrowDate) ?? null;
+    const nearestUpcoming =
+      servedDays.find((item) => item.day.date > shanghai.dateStr) ?? null;
+    const mostRecentPast =
+      [...servedDays]
+        .reverse()
+        .find((item) => item.day.date <= shanghai.dateStr) ?? null;
+
+    if (shanghai.hour < publicSettings.cutoffHour) {
+      // Daytime: prefer today's morning format, else nearest upcoming served day, else most recent past
+      if (todayEntry) {
+        const results = await this.deliverMorningToday({
+          todayDay: todayEntry.day,
+          todayWeek: todayEntry.week,
+          triggerType: 'manual_test',
+          nowMs,
+          fallbackOrigin,
+          titlePrefix: '[测试推送]',
+          deduplicateScheduled: false,
+        });
+        return { targetDate: todayEntry.day.date, results };
+      }
+
+      const fallbackTarget = nearestUpcoming ?? mostRecentPast ?? servedDays[0]!;
+      const fallbackContextLabel =
+        fallbackTarget.day.date === tomorrowDate
+          ? '明日'
+          : fallbackTarget.day.date > shanghai.dateStr
+            ? '下一开园日'
+            : '近期';
+      const results = await this.deliverTomorrowPreview({
+        tomorrowDay: fallbackTarget.day,
+        tomorrowWeek: fallbackTarget.week,
+        todayDay: null,
+        triggerType: 'manual_test',
+        nowMs,
+        fallbackOrigin,
+        titlePrefix: '[测试推送]',
+        dayContextLabel: fallbackContextLabel,
+        deduplicateScheduled: false,
+      });
+      return { targetDate: fallbackTarget.day.date, results };
+    }
+
+    // At or after cutoffHour: prefer tomorrow, else nearest upcoming served day, else today, else most recent past
+    const eveningTarget =
+      tomorrowEntry ?? nearestUpcoming ?? todayEntry ?? mostRecentPast ?? servedDays[0]!;
+    const eveningContextLabel =
+      eveningTarget.day.date === tomorrowDate
+        ? '明日'
+        : eveningTarget.day.date === shanghai.dateStr
+          ? '今日'
+          : eveningTarget.day.date > shanghai.dateStr
+            ? '下一开园日'
+            : '近期';
+    const results = await this.deliverTomorrowPreview({
+      tomorrowDay: eveningTarget.day,
+      tomorrowWeek: eveningTarget.week,
       todayDay:
-        todayFound && todayFound.day.date !== target.day.date
-          ? todayFound.day
+        todayEntry && todayEntry.day.date !== eveningTarget.day.date
+          ? todayEntry.day
           : null,
       triggerType: 'manual_test',
       nowMs,
       fallbackOrigin,
       titlePrefix: '[测试推送]',
+      dayContextLabel: eveningContextLabel,
       deduplicateScheduled: false,
     });
 
     return {
-      targetDate: target.day.date,
+      targetDate: eveningTarget.day.date,
+      results,
+    };
+  }
+
+  private async dispatchMorningTodayIfNeeded(
+    todayDate: string,
+    nowMs: number,
+  ): Promise<PushDispatchResponse | null> {
+    const todayFound = this.findDayByDate(todayDate);
+    if (!todayFound || !dayHasServedDishes(todayFound.day)) {
+      return null;
+    }
+    const results = await this.deliverMorningToday({
+      todayDay: todayFound.day,
+      todayWeek: todayFound.week,
+      triggerType: 'morning_today',
+      nowMs,
+      deduplicateScheduled: true,
+    });
+    return {
+      targetDate: todayDate,
       results,
     };
   }
@@ -378,11 +475,11 @@ export class PushEngine {
     nowMs: number,
   ): Promise<PushDispatchResponse | null> {
     const tomorrowFound = this.findDayByDate(tomorrowDate);
-    if (!tomorrowFound) {
+    if (!tomorrowFound || !dayHasServedDishes(tomorrowFound.day)) {
       return null;
     }
     const todayFound = this.findDayByDate(todayDate);
-    const results = await this.deliverMenuPreview({
+    const results = await this.deliverTomorrowPreview({
       tomorrowDay: tomorrowFound.day,
       tomorrowWeek: tomorrowFound.week,
       todayDay: todayFound?.day ?? null,
@@ -450,7 +547,7 @@ export class PushEngine {
     };
   }
 
-  private async deliverMenuPreview(params: {
+  private async deliverTomorrowPreview(params: {
     tomorrowDay: MenuDay;
     tomorrowWeek: MenuWeek;
     todayDay: MenuDay | null;
@@ -458,6 +555,7 @@ export class PushEngine {
     nowMs: number;
     fallbackOrigin?: string;
     titlePrefix?: string;
+    dayContextLabel?: string;
     deduplicateScheduled: boolean;
   }): Promise<PushChannelDeliveryResult[]> {
     const pushSettings = this.db.getPushSettings();
@@ -478,10 +576,66 @@ export class PushEngine {
       settings: publicSettings,
       deepLinkUrl,
       titlePrefix: params.titlePrefix,
+      dayContextLabel: params.dayContextLabel,
     });
 
+    return this.deliverFormattedMessage({
+      targetDate: params.tomorrowDay.date,
+      formatted,
+      triggerType: params.triggerType,
+      nowMs: params.nowMs,
+      deduplicateScheduled: params.deduplicateScheduled,
+    });
+  }
+
+  private async deliverMorningToday(params: {
+    todayDay: MenuDay;
+    todayWeek: MenuWeek;
+    triggerType: PushTriggerType;
+    nowMs: number;
+    fallbackOrigin?: string;
+    titlePrefix?: string;
+    deduplicateScheduled: boolean;
+  }): Promise<PushChannelDeliveryResult[]> {
+    const pushSettings = this.db.getPushSettings();
+    const publicSettings = this.db.getPublicSettings();
+    const baseUrl = this.config.publicBaseUrl ?? params.fallbackOrigin ?? null;
+    const deepLinkUrl = buildMenuDeepLink({
+      baseUrl,
+      weekStart: params.todayWeek.weekStart,
+      dayDate: params.todayDay.date,
+      familyPasscode: this.familyPasscode,
+      includeFamilyPassInLinks: pushSettings.includeFamilyPassInLinks,
+    });
+
+    const formatted = formatTodayMorningMessage({
+      todayDay: params.todayDay,
+      todayWeek: params.todayWeek,
+      settings: publicSettings,
+      deepLinkUrl,
+      titlePrefix: params.titlePrefix,
+    });
+
+    return this.deliverFormattedMessage({
+      targetDate: params.todayDay.date,
+      formatted,
+      triggerType: params.triggerType,
+      nowMs: params.nowMs,
+      deduplicateScheduled: params.deduplicateScheduled,
+    });
+  }
+
+  private async deliverFormattedMessage(params: {
+    targetDate: string;
+    formatted: FormattedPushMessage;
+    triggerType: PushTriggerType;
+    nowMs: number;
+    deduplicateScheduled: boolean;
+  }): Promise<PushChannelDeliveryResult[]> {
+    const pushSettings = this.db.getPushSettings();
     const sentAt = new Date(params.nowMs).toISOString();
     const results: PushChannelDeliveryResult[] = [];
+    const { formatted } = params;
 
     const channels: Array<{
       channel: PushChannel;
@@ -542,11 +696,12 @@ export class PushEngine {
       }
       if (
         params.deduplicateScheduled &&
-        params.triggerType === 'daily_preview' &&
+        (params.triggerType === 'daily_preview' ||
+          params.triggerType === 'morning_today') &&
         this.db.hasScheduledPushBeenSent(
-          params.tomorrowDay.date,
+          params.targetDate,
           item.channel,
-          'daily_preview',
+          params.triggerType,
         )
       ) {
         results.push({
@@ -560,7 +715,7 @@ export class PushEngine {
 
       const res = await item.send();
       this.db.recordPushDelivery({
-        targetDate: params.tomorrowDay.date,
+        targetDate: params.targetDate,
         channel: item.channel,
         triggerType: params.triggerType,
         status: res.ok ? 'sent' : 'failed',
@@ -592,16 +747,17 @@ export class PushEngine {
     return null;
   }
 
-  private findLatestPublishedDay(): { week: MenuWeek; day: MenuDay } | null {
+  private listServedPublishedDays(): Array<{ week: MenuWeek; day: MenuDay }> {
     const weeks = this.db.listWeeks();
-    const lastWeek = weeks[weeks.length - 1];
-    if (!lastWeek) {
-      return null;
+    const entries: Array<{ week: MenuWeek; day: MenuDay }> = [];
+    for (const row of weeks) {
+      for (const day of row.payload.days) {
+        if (dayHasServedDishes(day)) {
+          entries.push({ week: row.payload, day });
+        }
+      }
     }
-    const lastDay = lastWeek.payload.days[lastWeek.payload.days.length - 1];
-    if (!lastDay) {
-      return null;
-    }
-    return { week: lastWeek.payload, day: lastDay };
+    entries.sort((a, b) => a.day.date.localeCompare(b.day.date));
+    return entries;
   }
 }

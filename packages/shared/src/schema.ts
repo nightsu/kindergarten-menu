@@ -152,6 +152,7 @@ export const PublicSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1).max(40),
   hideSchoolName: z.boolean(),
   cutoffHour: z.number().int().min(0).max(23),
+  allergyKeywords: z.array(z.string().trim().min(1).max(20)).max(30).default([]),
   dislikeKeywords: z.array(z.string().trim().min(1).max(20)).max(30),
 });
 export type PublicSettings = z.infer<typeof PublicSettingsSchema>;
@@ -231,6 +232,7 @@ export type PushChannel = z.infer<typeof PushChannelSchema>;
 
 export const PUSH_TRIGGER_TYPES = [
   'daily_preview',
+  'morning_today',
   'missing_upload_reminder',
   'manual_test',
   'publish_immediate',
@@ -245,14 +247,19 @@ export const PushSettingsSchema = z.object({
   dailyPushTime: z
     .string()
     .regex(HH_MM_RE, '推送时间必须是 24 小时制 HH:mm 格式')
-    .default('18:00'),
+    .default('20:00'),
+  morningPushEnabled: z.boolean().default(true),
+  morningPushTime: z
+    .string()
+    .regex(HH_MM_RE, '推送时间必须是 24 小时制 HH:mm 格式')
+    .default('09:00'),
   barkEnabled: z.boolean().default(true),
   wxpusherEnabled: z.boolean().default(true),
   sundayReminderEnabled: z.boolean().default(true),
   sundayReminderTime: z
     .string()
     .regex(HH_MM_RE, '提醒时间必须是 24 小时制 HH:mm 格式')
-    .default('20:00'),
+    .default('19:00'),
   includeFamilyPassInLinks: z.boolean().default(true),
 });
 export type PushSettings = z.infer<typeof PushSettingsSchema>;

@@ -5,8 +5,10 @@ import {
   addDays,
   dayHasServedDishes,
   getLogicalAdminTargetMonday,
+  inferMondayFromHeaderDateText,
   isMondayDate,
   isValidCalendarDate,
+  reanchorMenuWeekToMonday,
   type AdminDraftsListResponse,
   type AdminWeekResponse,
   type MenuDay,
@@ -166,8 +168,10 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
       }
 
       const rawWeekStart = formData.get('weekStart');
+      const hasExplicitWeekStart =
+        typeof rawWeekStart === 'string' && rawWeekStart.trim().length > 0;
       let targetWeekStart: string;
-      if (typeof rawWeekStart === 'string' && rawWeekStart.trim().length > 0) {
+      if (hasExplicitWeekStart) {
         const candidate = rawWeekStart.trim();
         if (!isValidCalendarDate(candidate) || !isMondayDate(candidate)) {
           return c.json(
@@ -211,7 +215,23 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
           targetWeekStart,
         });
 
-        let finalWeek: MenuWeek = parsed.week;
+        let parsedWeek: MenuWeek = parsed.week;
+        let effectiveTargetWeekStart = targetWeekStart;
+
+        if (!hasExplicitWeekStart) {
+          const inferredMonday = inferMondayFromHeaderDateText(
+            parsed.week.headerDateText,
+            nowMs,
+          );
+          if (inferredMonday && inferredMonday !== parsed.week.weekStart) {
+            parsedWeek = reanchorMenuWeekToMonday(parsed.week, inferredMonday);
+            effectiveTargetWeekStart = inferredMonday;
+          } else if (inferredMonday) {
+            effectiveTargetWeekStart = inferredMonday;
+          }
+        }
+
+        let finalWeek: MenuWeek = parsedWeek;
         let adviceWarning: string | undefined;
 
         const adviceConfigured =
@@ -219,9 +239,11 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
           deps.homeAdviceGenerator.isConfigured();
         if (adviceConfigured) {
           try {
+            const publicSettings = deps.db.getPublicSettings();
             const enriched = await deps.homeAdviceGenerator.populateWeekAdvice({
-              week: parsed.week,
-              dislikeKeywords: deps.db.getPublicSettings().dislikeKeywords,
+              week: parsedWeek,
+              allergyKeywords: publicSettings.allergyKeywords,
+              dislikeKeywords: publicSettings.dislikeKeywords,
             });
             finalWeek = enriched.week;
           } catch (adviceErr) {
@@ -230,12 +252,12 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
               adviceErr instanceof Error ? adviceErr.message : adviceErr,
             );
             adviceWarning =
-              '食谱文字已识别完成，但回家营养建议暂未生成，可在下方审校区点击「一键生成本周回家营养建议」补齐。';
+              '食谱文字已识别完成，但回家营养建议暂未生成，可在下方预览区点击「重算回家建议」补齐。';
           }
         }
 
         const draft = deps.draftStore.createDraft({
-          targetWeekStart,
+          targetWeekStart: effectiveTargetWeekStart,
           week: finalWeek,
           imageBytes,
           imageExt: detected.ext,

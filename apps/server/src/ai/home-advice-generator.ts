@@ -6,6 +6,8 @@ import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
   dayHasServedDishes,
+  expandAllergyKeywordsWithDerivatives,
+  matchDislikes,
   type HomeAdvice,
   type MenuDay,
   type MenuWeek,
@@ -19,6 +21,7 @@ import {
 
 export interface PopulateWeekAdviceInput {
   week: MenuWeek;
+  allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
 }
 
@@ -69,14 +72,16 @@ function buildSystemPrompt(): string {
     '根据小朋友一周在幼儿园的每日食谱，为家长生成每天放学后的加餐与晚餐回家搭配建议（HomeAdvice）。',
     '你必须只输出一个合法的 json 对象（不要输出任何额外说明或 markdown 代码块）。',
     '核心要求：',
-    '1. 严格避开家长配置的忌口关键词（dislikeKeywords）：headline 与 shouldEat 中绝对不能推荐任何包含忌口关键词的食材或菜品。',
-    '2. 结合当日在园五餐实际供应的蛋白质来源、蔬菜颜色、烹调油盐与主食结构，给出接地气、普通中国家庭好做的建议。',
-    '3. 每个有菜品的日期必须输出完整四字段：',
+    '1. 🚨 过敏食材红线（allergyKeywords）：headline 与 shouldEat 中严格禁止推荐这些过敏食材以及任何同源衍生食材（例如牛奶→酸奶/奶酪/黄油；虾→虾皮/虾滑；花生→花生酱/坚果碎）。',
+    '2. 🍍 不爱吃食材（dislikeKeywords）：headline 与 shouldEat 中严格禁止推荐包含这些不爱吃关键词的食材或菜品。',
+    '3. 🍽️ 在园未吃饱补餐感知：如果当日在园主菜命中了过敏食材（且园方未提供安全替代菜）或命中了不爱吃食材，请在 summary 与 shouldEat 中温和提示宝宝在园可能没吃饱或跳过了该菜，并建议放学加餐与晚餐优先补充优质蛋白。',
+    '4. 结合当日在园五餐实际供应的蛋白质来源、蔬菜颜色、烹调油盐与主食结构，给出接地气、普通中国家庭好做的建议。',
+    '5. 每个有菜品的日期必须输出完整四字段：',
     '   - headline：单行精炼总结（不超过 36 字，不带前缀标签，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
     '   - summary：今日在园营养速览（1 句话，不超过 120 字，说明在园已覆盖的营养与偏少部分）；',
     '   - shouldEat：回家建议补充数组（2-3 条，每条不超过 60 字，包含 1-2 个晚餐菜品思路和 1 个放学加餐建议）；',
     '   - avoidOrLess：今晚尽量少吃/避重数组（1-3 条，每条不超过 60 字，基于当日园内已吃食材提醒避重或控油糖）。',
-    '4. 仅使用“宝宝”“小朋友”等中性称呼，不要编造任何真实姓名或幼儿园名称。',
+    '6. 仅使用“宝宝”“小朋友”等中性称呼，不要编造任何真实姓名或幼儿园名称。',
   ].join('\n');
 }
 
@@ -101,14 +106,19 @@ function formatDayMealsForPrompt(day: MenuDay): string {
 
 function buildUserPrompt(
   servedDays: readonly MenuDay[],
+  allergyKeywords: readonly string[],
   dislikeKeywords: readonly string[],
   validationFeedback?: string,
 ): string {
   const menuSummary = servedDays.map(formatDayMealsForPrompt).join('\n\n');
+  const allergiesLine =
+    allergyKeywords.length > 0
+      ? `🚨 宝宝过敏食材红线（绝对禁止在 headline 和 shouldEat 中推荐，且必须同时规避其同源衍生食材，如牛奶→酸奶/奶酪/黄油、虾→虾皮/虾滑、花生→花生酱/坚果碎）：${allergyKeywords.join('、')}`
+      : '家长未设置过敏食材。';
   const dislikesLine =
     dislikeKeywords.length > 0
-      ? `家长设置的忌口关键词（绝对禁止在 headline 和 shouldEat 中推荐）：${dislikeKeywords.join('、')}`
-      : '家长未设置特殊忌口关键词。';
+      ? `🍍 宝宝不爱吃/挑食食材（禁止在 headline 和 shouldEat 中推荐；若在园主菜含此食材，请提示放学与晚餐补餐）：${dislikeKeywords.join('、')}`
+      : '家长未设置不爱吃食材。';
 
   const exampleDate = servedDays[0]?.date ?? '2026-12-14';
   const exampleJson = JSON.stringify(
@@ -136,6 +146,7 @@ function buildUserPrompt(
 
   const parts = [
     '请根据以下在园每日食谱，为每个日期生成对应的回家营养搭配建议 json 对象：',
+    allergiesLine,
     dislikesLine,
     '',
     '本周在园食谱：',
@@ -168,6 +179,8 @@ function stripMarkdownFences(rawText: string): string {
 function parseAndValidateAdvice(
   rawText: string,
   servedDates: readonly string[],
+  allergyKeywords: readonly string[],
+  dislikeKeywords: readonly string[],
 ): { ok: true; byDate: Record<string, HomeAdvice> } | { ok: false; feedback: string } {
   const cleaned = stripMarkdownFences(rawText);
   if (!cleaned) {
@@ -212,6 +225,44 @@ function parseAndValidateAdvice(
       ok: false,
       feedback: `缺少以下日期的回家建议：${missing.join(', ')}`,
     };
+  }
+
+  // Enforce dietary exclusion on positive recommendation fields (`shouldEat`).
+  // Note: `headline` may legitimately say "少吃菠萝", so only check `shouldEat`
+  // (plus `headline` segments before "少吃/忌/避").
+  const forbiddenTerms = [
+    ...expandAllergyKeywordsWithDerivatives(allergyKeywords),
+    ...dislikeKeywords,
+  ];
+  if (forbiddenTerms.length > 0) {
+    const violations: string[] = [];
+    for (const date of servedDates) {
+      const entry = byDate[date]!;
+      for (const item of entry.shouldEat) {
+        const hit = matchDislikes({ name: item, allergyAlt: null }, forbiddenTerms);
+        if (hit.hasMatch) {
+          violations.push(
+            `${date} shouldEat 误推荐了需规避食材「${hit.matchedKeywords.join('、')}」（原文：${item}）`,
+          );
+        }
+      }
+      const positiveHeadline = entry.headline.split(/少吃|避开|避免|忌/)[0] ?? '';
+      const headlineHit = matchDislikes(
+        { name: positiveHeadline, allergyAlt: null },
+        forbiddenTerms,
+      );
+      if (headlineHit.hasMatch) {
+        violations.push(
+          `${date} headline 宜补部分误含需规避食材「${headlineHit.matchedKeywords.join('、')}」`,
+        );
+      }
+    }
+    if (violations.length > 0) {
+      return {
+        ok: false,
+        feedback: `违反过敏/忌口规避红线，请更换为安全替代菜品：${violations.slice(0, 4).join('；')}`,
+      };
+    }
   }
 
   return { ok: true, byDate };
@@ -261,6 +312,7 @@ export class OpenAICompatibleHomeAdviceGenerator
   private async runSingleAttempt(
     modelConfig: VisionModelConfig,
     servedDays: readonly MenuDay[],
+    allergyKeywords: readonly string[],
     dislikeKeywords: readonly string[],
     validationFeedback?: string,
   ): Promise<
@@ -273,6 +325,7 @@ export class OpenAICompatibleHomeAdviceGenerator
         systemPrompt: buildSystemPrompt(),
         userPrompt: buildUserPrompt(
           servedDays,
+          allergyKeywords,
           dislikeKeywords,
           validationFeedback,
         ),
@@ -282,6 +335,8 @@ export class OpenAICompatibleHomeAdviceGenerator
       return parseAndValidateAdvice(
         rawText,
         servedDays.map((d) => d.date),
+        allergyKeywords,
+        dislikeKeywords,
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -323,12 +378,14 @@ export class OpenAICompatibleHomeAdviceGenerator
       })),
     });
 
+    const allergyKeywords = input.allergyKeywords ?? [];
     let lastFeedback = '未知生成错误';
 
     if (primary) {
       const first = await this.runSingleAttempt(
         primary,
         servedDays,
+        allergyKeywords,
         input.dislikeKeywords,
       );
       if (first.ok) {
@@ -344,6 +401,7 @@ export class OpenAICompatibleHomeAdviceGenerator
       const retry = await this.runSingleAttempt(
         primary,
         servedDays,
+        allergyKeywords,
         input.dislikeKeywords,
         first.feedback,
       );
@@ -362,6 +420,7 @@ export class OpenAICompatibleHomeAdviceGenerator
       const fallbackAttempt = await this.runSingleAttempt(
         fallback,
         servedDays,
+        allergyKeywords,
         input.dislikeKeywords,
         primary ? lastFeedback : undefined,
       );

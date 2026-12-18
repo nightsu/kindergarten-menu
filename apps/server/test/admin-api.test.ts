@@ -771,6 +771,7 @@ describe('Seam 2: @kabu-menu/server admin auth, CSRF, revisions, settings & Fami
         siteTitle: '卡布每日食谱',
         hideSchoolName: false,
         cutoffHour: 17,
+        allergyKeywords: [],
         dislikeKeywords: ['菠萝', '苦瓜'],
       });
       // Since hideSchoolName is now false, schoolName is visible publicly
@@ -839,6 +840,75 @@ describe('Seam 2: @kabu-menu/server admin auth, CSRF, revisions, settings & Fami
       const existing = AdminWeekResponseSchema.parse(await getRes.json());
       expect(existing.revision).toBe(1);
       expect(existing.week.days[0]?.meals.breakfast?.[0]?.name).toBe('燕麦牛奶粥');
+    } finally {
+      close();
+    }
+  });
+
+  it('DELETE /api/admin/weeks/:weekStart enforces auth, CSRF, shortcut-token isolation, cleans DB + revisions, and returns 404 when absent', async () => {
+    const { app, db, close } = createApp({
+      dbPath: path.join(tempDir, 'delete-week.db'),
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      env: {
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        SHORTCUT_DRAFT_TOKEN: 'shortcut-only-token-del',
+      },
+    });
+
+    try {
+      const sampleWeek = makeSampleWeek('2026-12-21', '燕麦牛奶粥');
+      db.upsertWeek(sampleWeek, null, '2026-12-18T00:00:00.000Z');
+      db.upsertWeek(
+        makeSampleWeek('2026-12-21', '紫薯小米粥'),
+        null,
+        '2026-12-18T01:00:00.000Z',
+      );
+
+      // 1. Unauthenticated -> 401
+      const unauth = await app.request('/api/admin/weeks/2026-12-21', {
+        method: 'DELETE',
+        headers: { 'X-Admin-Request': '1' },
+      });
+      expect(unauth.status).toBe(401);
+
+      // 2. Shortcut Bearer token -> 403
+      const shortcut = await app.request('/api/admin/weeks/2026-12-21', {
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer shortcut-only-token-del' },
+      });
+      expect(shortcut.status).toBe(403);
+
+      const loginRes = await app.request('/api/admin/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: STRONG_PASSWORD }),
+      });
+      const cookie = extractCookiePair(loginRes.headers.get('set-cookie'));
+
+      // 3. Missing CSRF -> 403
+      const noCsrf = await app.request('/api/admin/weeks/2026-12-21', {
+        method: 'DELETE',
+        headers: { cookie },
+      });
+      expect(noCsrf.status).toBe(403);
+
+      // 4. Valid DELETE -> 200 and week + revisions removed
+      const delRes = await app.request('/api/admin/weeks/2026-12-21', {
+        method: 'DELETE',
+        headers: { cookie, 'X-Admin-Request': '1' },
+      });
+      expect(delRes.status).toBe(200);
+      expect(db.getWeek('2026-12-21')).toBeNull();
+
+      // 5. Deleting again -> 404
+      const missingRes = await app.request('/api/admin/weeks/2026-12-21', {
+        method: 'DELETE',
+        headers: { cookie, 'X-Admin-Request': '1' },
+      });
+      expect(missingRes.status).toBe(404);
     } finally {
       close();
     }

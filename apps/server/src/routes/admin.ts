@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
@@ -23,6 +24,8 @@ import type { DraftStore } from '../drafts/draft-store.js';
 import {
   buildRequestOrigin,
   extractPublishPayload,
+  isSafeMediaFilename,
+  resolveSafeFileInDir,
   respondWithPublishedWeek,
 } from '../media.js';
 import {
@@ -62,6 +65,7 @@ const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export interface AdminRoutesDeps {
   db: MenuDatabase;
+  uploadsDir: string;
   security: SecurityConfig;
   draftStore: DraftStore;
   visionParser: VisionParserPort;
@@ -103,6 +107,7 @@ function isShortcutScopedRoute(method: string, reqPath: string): boolean {
 export function createAdminRoutes(deps: AdminRoutesDeps) {
   const {
     db,
+    uploadsDir,
     security,
     draftStore,
     visionParser,
@@ -442,6 +447,30 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       }
       return c.json(toAdminWeekResponse(rolledBack), 200);
     })
+    .delete('/api/admin/weeks/:weekStart', (c) => {
+      const weekStart = c.req.param('weekStart');
+      if (!isValidCalendarDate(weekStart) || !isMondayDate(weekStart)) {
+        return c.json({ error: 'weekStart 必须是有效的周一日期' }, 400);
+      }
+      const { deleted, orphanedImageFilenames } = db.deleteWeek(weekStart);
+      if (!deleted) {
+        return c.json({ error: 'Menu week not found' }, 404);
+      }
+      for (const filename of orphanedImageFilenames) {
+        if (!isSafeMediaFilename(filename)) {
+          continue;
+        }
+        const safePath = resolveSafeFileInDir(uploadsDir, filename);
+        if (safePath) {
+          try {
+            fs.unlinkSync(safePath);
+          } catch {
+            // Best-effort cleanup of orphaned uploaded image
+          }
+        }
+      }
+      return c.json({ ok: true, weekStart }, 200);
+    })
     .put('/api/admin/settings', async (c) => {
       let rawBody: unknown;
       try {
@@ -548,9 +577,11 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       adviceQuotaLimiter.recordAttempt(ip);
 
       try {
+        const publicSettings = db.getPublicSettings();
         const result = await homeAdviceGenerator.populateWeekAdvice({
           week: parsed.data.week,
-          dislikeKeywords: db.getPublicSettings().dislikeKeywords,
+          allergyKeywords: publicSettings.allergyKeywords,
+          dislikeKeywords: publicSettings.dislikeKeywords,
         });
         return c.json(
           {

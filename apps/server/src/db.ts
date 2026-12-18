@@ -21,16 +21,19 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   siteTitle: '宝宝每日食谱',
   hideSchoolName: true,
   cutoffHour: 16,
+  allergyKeywords: [],
   dislikeKeywords: ['菠萝', '凤梨'],
 };
 
 export const DEFAULT_PUSH_SETTINGS: PushSettings = {
   dailyPushEnabled: true,
-  dailyPushTime: '18:00',
+  dailyPushTime: '20:00',
+  morningPushEnabled: true,
+  morningPushTime: '09:00',
   barkEnabled: true,
   wxpusherEnabled: true,
   sundayReminderEnabled: true,
-  sundayReminderTime: '20:00',
+  sundayReminderTime: '19:00',
   includeFamilyPassInLinks: true,
 };
 
@@ -223,6 +226,26 @@ export class MenuDatabase {
           PRAGMA user_version = 3;
           COMMIT;
         `);
+        currentVersion = 3;
+      } catch (err) {
+        this.db.exec('ROLLBACK;');
+        throw err;
+      }
+    }
+
+    if (currentVersion < 4) {
+      this.db.exec('BEGIN;');
+      try {
+        this.db.exec(`
+          DROP INDEX IF EXISTS idx_push_logs_scheduled_dedup;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_push_logs_scheduled_dedup
+            ON push_logs (target_date, channel, trigger_type)
+            WHERE trigger_type IN ('daily_preview', 'morning_today', 'missing_upload_reminder') AND status = 'sent';
+
+          PRAGMA user_version = 4;
+          COMMIT;
+        `);
+        currentVersion = 4;
       } catch (err) {
         this.db.exec('ROLLBACK;');
         throw err;
@@ -366,7 +389,7 @@ export class MenuDatabase {
   hasScheduledPushBeenSent(
     targetDate: string,
     channel: PushChannel,
-    triggerType: 'daily_preview' | 'missing_upload_reminder',
+    triggerType: 'daily_preview' | 'morning_today' | 'missing_upload_reminder',
   ): boolean {
     const row = this.db
       .prepare(
@@ -418,6 +441,7 @@ export class MenuDatabase {
       if (
         (row.channel === 'bark' || row.channel === 'wxpusher') &&
         (row.trigger_type === 'daily_preview' ||
+          row.trigger_type === 'morning_today' ||
           row.trigger_type === 'missing_upload_reminder' ||
           row.trigger_type === 'manual_test' ||
           row.trigger_type === 'publish_immediate') &&
@@ -704,6 +728,71 @@ export class MenuDatabase {
     }
 
     return this.getAdminWeek(weekStart);
+  }
+
+  /**
+   * Deletes a published week and its revision snapshots inside a transaction.
+   * Returns any image filenames that belonged to the deleted week/revisions
+   * and are no longer referenced by any remaining week, revision, or draft.
+   */
+  deleteWeek(weekStart: string): {
+    deleted: boolean;
+    orphanedImageFilenames: string[];
+  } {
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      const existing = this.db
+        .prepare('SELECT image_filename FROM weekly_menus WHERE week_start = ?')
+        .get(weekStart) as { image_filename: string | null } | undefined;
+
+      if (!existing) {
+        this.db.exec('ROLLBACK;');
+        return { deleted: false, orphanedImageFilenames: [] };
+      }
+
+      const revRows = this.db
+        .prepare(
+          'SELECT image_filename FROM menu_revisions WHERE week_start = ? AND image_filename IS NOT NULL',
+        )
+        .all(weekStart) as Array<{ image_filename: string }>;
+
+      const candidateImages = new Set<string>();
+      if (existing.image_filename) {
+        candidateImages.add(existing.image_filename);
+      }
+      for (const r of revRows) {
+        candidateImages.add(r.image_filename);
+      }
+
+      this.db
+        .prepare('DELETE FROM menu_revisions WHERE week_start = ?')
+        .run(weekStart);
+      this.db
+        .prepare('DELETE FROM weekly_menus WHERE week_start = ?')
+        .run(weekStart);
+
+      const orphanedImageFilenames: string[] = [];
+      for (const filename of candidateImages) {
+        const stillInWeeks = this.db
+          .prepare('SELECT 1 AS found FROM weekly_menus WHERE image_filename = ? LIMIT 1')
+          .get(filename) as { found: number } | undefined;
+        const stillInRevisions = this.db
+          .prepare('SELECT 1 AS found FROM menu_revisions WHERE image_filename = ? LIMIT 1')
+          .get(filename) as { found: number } | undefined;
+        const stillInDrafts = this.db
+          .prepare('SELECT 1 AS found FROM menu_drafts WHERE image_filename = ? LIMIT 1')
+          .get(filename) as { found: number } | undefined;
+        if (!stillInWeeks && !stillInRevisions && !stillInDrafts) {
+          orphanedImageFilenames.push(filename);
+        }
+      }
+
+      this.db.exec('COMMIT;');
+      return { deleted: true, orphanedImageFilenames };
+    } catch (err) {
+      this.db.exec('ROLLBACK;');
+      throw err;
+    }
   }
 
   private getLatestRevisionSummary(weekStart: string): MenuRevisionSummary | null {

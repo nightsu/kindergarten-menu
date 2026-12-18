@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { getLogicalAdminTargetMonday } from '../src/calendar.js';
+import {
+  getLogicalAdminTargetMonday,
+  inferMondayFromHeaderDateText,
+} from '../src/calendar.js';
 import {
   DishItemSchema,
   HomeAdviceSchema,
@@ -277,9 +280,17 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     expect(fallback?.headline).toContain('菠萝咕咾肉');
     expect(fallback?.servedDishes).toContain('小米南瓜粥');
     expect(fallback?.servedDishes).toContain('菠萝咕咾肉');
-    // Fallback candidates containing dislike keywords ("菠菜", "酸奶") are filtered out
+    // Fallback candidates containing dislike keywords ("菠菜", "酸奶") are filtered out,
+    // and main-dish hit ("菠萝") triggers replenishment guidance
     expect(fallback?.shouldEat.join(' ')).not.toContain('菠菜');
     expect(fallback?.shouldEat.join(' ')).not.toContain('酸奶');
+    const mainDislikeFallback = resolveDayHomeGuide(baseDay, {
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(mainDislikeFallback?.summary).toContain('不爱吃的「菠萝」');
+    expect(mainDislikeFallback?.shouldEat.join(' ')).not.toContain('酸奶');
+    expect(mainDislikeFallback?.shouldEat.join(' ')).not.toContain('牛奶');
 
     const withAdvice = MenuDaySchema.parse({
       ...makeValidDay('2026-12-14', 1),
@@ -307,5 +318,46 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
       },
     });
     expect(resolveDayHomeGuide(emptyDay)).toBeNull();
+  });
+
+  it('defaults allergyKeywords in PublicSettingsSchema and 20:00/09:00/19:00 in PushSettingsSchema', () => {
+    const pub = PublicSettingsSchema.parse({
+      siteTitle: '宝宝食谱',
+      hideSchoolName: true,
+      cutoffHour: 16,
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(pub.allergyKeywords).toEqual([]);
+
+    const push = PushSettingsSchema.parse({});
+    expect(push.dailyPushTime).toBe('20:00');
+    expect(push.morningPushEnabled).toBe(true);
+    expect(push.morningPushTime).toBe('09:00');
+    expect(push.sundayReminderTime).toBe('19:00');
+  });
+
+  it('infers Monday weekStart from full and year-less headerDateText strings', () => {
+    const refDec = Date.parse('2026-12-18T11:00:00+08:00');
+    expect(inferMondayFromHeaderDateText('2026. 12. 14-2026. 12. 18', refDec)).toBe(
+      '2026-12-14',
+    );
+    expect(inferMondayFromHeaderDateText('2026年12月15日—12月18日', refDec)).toBe(
+      '2026-12-14',
+    );
+    expect(inferMondayFromHeaderDateText('2026/12/21 - 12/25', refDec)).toBe(
+      '2026-12-21',
+    );
+    expect(inferMondayFromHeaderDateText('12月14日-12月18日', refDec)).toBe(
+      '2026-12-14',
+    );
+    // Dec -> Jan rollover & Nov -> Jan nearest-year inference
+    expect(inferMondayFromHeaderDateText('1月4日-1月8日', refDec)).toBe(
+      '2027-01-04',
+    );
+    const refNov = Date.parse('2026-11-25T10:00:00+08:00');
+    expect(inferMondayFromHeaderDateText('1月5日-1月9日', refNov)).toBe(
+      '2027-01-04',
+    );
+    expect(inferMondayFromHeaderDateText(null, refDec)).toBeNull();
   });
 });

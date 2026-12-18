@@ -112,6 +112,7 @@ export function createApp(options: CreateAppOptions = {}) {
 
   const adminModule = createAdminRoutes({
     db,
+    uploadsDir,
     security,
     draftStore,
     visionParser,

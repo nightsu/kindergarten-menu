@@ -1,17 +1,29 @@
 import {
   AlertTriangle,
   Apple,
+  Cherry,
   Coffee,
+  Drumstick,
+  Egg,
+  Fish,
+  LeafyGreen,
+  Milk,
   Moon,
+  ShieldAlert,
+  Soup,
   Sparkles,
   Sunrise,
   Utensils,
+  Wheat,
   type LucideIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/arc/badge/badge';
 import {
+  DISH_CATEGORY_LABELS,
   MEAL_SLOT_LABELS,
-  matchDislikes,
+  inferDishCategory,
+  matchDietaryProfile,
+  type DishCategory,
   type DishItem,
   type MealSlot,
 } from '@kabu-menu/shared';
@@ -20,6 +32,7 @@ import styles from './MealCard.module.css';
 interface MealCardProps {
   slot: MealSlot;
   dishes: readonly DishItem[] | null;
+  allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
   isActiveSlot: boolean;
 }
@@ -30,6 +43,28 @@ const SLOT_ICONS: Record<MealSlot, LucideIcon> = {
   lunch: Utensils,
   afternoon_snack: Coffee,
   dinner: Moon,
+};
+
+const CATEGORY_ICONS: Record<DishCategory, LucideIcon> = {
+  staple: Wheat,
+  meat: Drumstick,
+  seafood: Fish,
+  egg_soy: Egg,
+  veggie: LeafyGreen,
+  soup: Soup,
+  fruit: Cherry,
+  drink: Milk,
+};
+
+const CATEGORY_CLASS: Record<DishCategory, string> = {
+  staple: styles.catStaple ?? '',
+  meat: styles.catMeat ?? '',
+  seafood: styles.catSeafood ?? '',
+  egg_soy: styles.catEggSoy ?? '',
+  veggie: styles.catVeggie ?? '',
+  soup: styles.catSoup ?? '',
+  fruit: styles.catFruit ?? '',
+  drink: styles.catDrink ?? '',
 };
 
 const SLOT_PERIOD_HINTS: Record<MealSlot, string> = {
@@ -51,6 +86,7 @@ const SLOT_STYLE_CLASS: Record<MealSlot, string> = {
 export function MealCard({
   slot,
   dishes,
+  allergyKeywords = [],
   dislikeKeywords,
   isActiveSlot,
 }: MealCardProps) {
@@ -114,35 +150,90 @@ export function MealCard({
 
       <ul className={styles.list}>
         {dishes.map((dish, idx) => {
-          const match = matchDislikes(dish, dislikeKeywords);
-          const matchedText = match.matchedKeywords.join('、');
+          const category = inferDishCategory(dish.name, slot);
+          const CategoryIcon = CATEGORY_ICONS[category];
+          const categoryLabel = DISH_CATEGORY_LABELS[category];
+          const dietary = matchDietaryProfile(dish, {
+            allergyKeywords,
+            dislikeKeywords,
+          });
+          const allergyText = dietary.allergy.matchedKeywords.join('、');
+          const dislikeText = dietary.dislike.matchedKeywords.join('、');
           const hasMeta =
             Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
 
           return (
             <li
               key={`${dish.name}-${idx}`}
-              className={[styles.item, match.hasMatch ? styles.itemAlert : '']
+              className={[
+                styles.item,
+                dietary.allergy.hasMatch
+                  ? styles.itemAllergy
+                  : dietary.dislike.hasMatch
+                    ? styles.itemAlert
+                    : '',
+              ]
                 .filter(Boolean)
                 .join(' ')}
             >
               <div className={styles.dishRow}>
-                <span className={styles.dishName}>{dish.name}</span>
-                {match.hasMatch ? (
-                  <Badge
-                    tone="warning"
-                    size="md"
-                    pill
-                    icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                <div className={styles.dishLead}>
+                  <span
+                    className={[styles.catChip, CATEGORY_CLASS[category]]
+                      .filter(Boolean)
+                      .join(' ')}
+                    data-category={category}
+                    title={categoryLabel}
+                    aria-label={categoryLabel}
+                    role="img"
                   >
-                    {`含「${matchedText}」`}
-                  </Badge>
+                    <CategoryIcon
+                      size={13}
+                      strokeWidth={1.85}
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span className={styles.dishName}>{dish.name}</span>
+                </div>
+
+                {dietary.hasAnyMatch ? (
+                  <div className={styles.alertPills}>
+                    {dietary.allergy.hasMatch ? (
+                      <Badge
+                        tone="danger"
+                        size="md"
+                        pill
+                        icon={<ShieldAlert size={12} strokeWidth={1.85} />}
+                      >
+                        {`过敏预警 · 含「${allergyText}」`}
+                      </Badge>
+                    ) : null}
+                    {dietary.dislike.hasMatch ? (
+                      <Badge
+                        tone="warning"
+                        size="md"
+                        pill
+                        icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                      >
+                        {`不爱吃 · 含「${dislikeText}」`}
+                      </Badge>
+                    ) : null}
+                  </div>
                 ) : null}
               </div>
 
-              {match.matchedInName && dish.allergyAlt && !match.matchedInAlt ? (
+              {dietary.allergy.matchedInName &&
+              dish.allergyAlt &&
+              !dietary.allergy.matchedInAlt ? (
+                <p className={styles.altHintDanger}>
+                  原菜含过敏食材「{allergyText}」，请提醒老师更换过敏替代：
+                  {dish.allergyAlt}
+                </p>
+              ) : dietary.dislike.matchedInName &&
+                dish.allergyAlt &&
+                !dietary.dislike.matchedInAlt ? (
                 <p className={styles.altHint}>
-                  原菜含「{matchedText}」，可选过敏替代：{dish.allergyAlt}
+                  原菜含「{dislikeText}」，可选过敏替代：{dish.allergyAlt}
                 </p>
               ) : null}
 

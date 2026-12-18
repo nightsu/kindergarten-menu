@@ -209,9 +209,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     }
   });
 
-  it('sends 18:00 Asia/Shanghai preview with pineapple alert, today recap, deep link + FamilyPass, and deduplicates across restarts', async () => {
-    // Monday 2026-12-14 18:00:00 Asia/Shanghai (while TZ=America/New_York!)
-    let nowMs = Date.parse('2026-12-14T18:00:00+08:00');
+  it('sends 20:00 Asia/Shanghai preview with pineapple alert, today recap, deep link + FamilyPass, and deduplicates across restarts', async () => {
+    // Monday 2026-12-14 20:00:00 Asia/Shanghai (while TZ=America/New_York!)
+    let nowMs = Date.parse('2026-12-14T20:00:00+08:00');
     const sender1 = new FakePushSender();
 
     const env = {
@@ -270,8 +270,8 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(wx.content).toContain('番茄炒蛋');
       expect(wx.url).toBe(bark.url);
 
-      // Re-running tick at 18:01 must NOT duplicate
-      nowMs = Date.parse('2026-12-14T18:01:00+08:00');
+      // Re-running tick at 20:01 must NOT duplicate
+      nowMs = Date.parse('2026-12-14T20:01:00+08:00');
       await instance1.pushEngine.runScheduledTick(nowMs);
       expect(sender1.barkCalls).toHaveLength(1);
       expect(sender1.wxCalls).toHaveLength(1);
@@ -279,9 +279,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       instance1.close();
     }
 
-    // Restarting createApp on the same SQLite DB at 18:05 must STILL NOT duplicate
+    // Restarting createApp on the same SQLite DB at 20:05 must STILL NOT duplicate
     const sender2 = new FakePushSender();
-    nowMs = Date.parse('2026-12-14T18:05:00+08:00');
+    nowMs = Date.parse('2026-12-14T20:05:00+08:00');
     const instance2 = createApp({
       dbPath,
       uploadsDir,
@@ -326,17 +326,17 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
         '2026-12-14T08:00:00.000Z',
       );
 
-      // Thursday 18:00 -> Friday 2026-12-18 is unpublished holiday
+      // Thursday 20:00 -> Friday 2026-12-18 is unpublished holiday
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-17T18:00:00+08:00'),
+        Date.parse('2026-12-17T20:00:00+08:00'),
       );
-      // Friday 18:00 -> Saturday 2026-12-19 is weekend
+      // Friday 20:00 -> Saturday 2026-12-19 is weekend
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-18T18:00:00+08:00'),
+        Date.parse('2026-12-18T20:00:00+08:00'),
       );
-      // Saturday 18:00 -> Sunday 2026-12-20 is weekend
+      // Saturday 20:00 -> Sunday 2026-12-20 is weekend
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-19T18:00:00+08:00'),
+        Date.parse('2026-12-19T20:00:00+08:00'),
       );
 
       expect(sender.barkCalls).toHaveLength(0);
@@ -346,7 +346,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     }
   });
 
-  it('sends Sunday 20:00 Asia/Shanghai missing-menu reminder ONLY to Bark admin keys, deduplicated, and skips when next Monday is published', async () => {
+  it('sends Sunday 19:00 Asia/Shanghai missing-menu reminder ONLY to Bark admin keys, deduplicated, and skips when next Monday is published', async () => {
     const sender = new FakePushSender();
     const { db, pushEngine, close } = createApp({
       dbPath,
@@ -367,9 +367,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     });
 
     try {
-      // Sunday 2026-12-20 20:00 Asia/Shanghai -> next Monday 2026-12-21 is missing
-      const sunday20 = Date.parse('2026-12-20T20:00:00+08:00');
-      const tick1 = await pushEngine.runScheduledTick(sunday20);
+      // Sunday 2026-12-20 19:00 Asia/Shanghai -> next Monday 2026-12-21 is missing
+      const sunday19 = Date.parse('2026-12-20T19:00:00+08:00');
+      const tick1 = await pushEngine.runScheduledTick(sunday19);
       expect(tick1.sundayReminder?.ok).toBe(true);
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.wxCalls).toHaveLength(0);
@@ -379,13 +379,13 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(reminder.title).toContain('下周幼儿园食谱尚未上传');
       expect(reminder.url).toBe('https://kabu-menu.ethan-snacks.top/admin');
 
-      // Deduplicated at 20:05
+      // Deduplicated at 19:05
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-20T20:05:00+08:00'),
+        Date.parse('2026-12-20T19:05:00+08:00'),
       );
       expect(sender.barkCalls).toHaveLength(1);
 
-      // Next Sunday 2026-12-27 20:00 when 2026-12-28 IS published -> sends nothing
+      // Next Sunday 2026-12-27 19:00 when 2026-12-28 IS published -> sends nothing
       const nextWeek: MenuWeek = {
         schemaVersion: 1,
         weekStart: '2026-12-28',
@@ -410,7 +410,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       };
       db.upsertWeek(nextWeek, null, '2026-12-27T10:00:00.000Z');
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-27T20:00:00+08:00'),
+        Date.parse('2026-12-27T19:00:00+08:00'),
       );
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.wxCalls).toHaveLength(0);
@@ -468,11 +468,13 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
         },
         body: JSON.stringify({
           dailyPushEnabled: true,
-          dailyPushTime: '18:30',
+          dailyPushTime: '20:30',
+          morningPushEnabled: true,
+          morningPushTime: '09:00',
           barkEnabled: true,
           wxpusherEnabled: true,
           sundayReminderEnabled: false,
-          sundayReminderTime: '20:30',
+          sundayReminderTime: '19:30',
           includeFamilyPassInLinks: false,
         }),
       });
@@ -624,9 +626,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(status.bark.serverUrl).toBe('https://bark.internal.example');
       expect(status.bark.adminReminderReady).toBe(false);
 
-      // Sunday 20:00 without BARK_ADMIN_KEYS sends nothing to family BARK_DEVICE_KEYS
+      // Sunday 19:00 without BARK_ADMIN_KEYS sends nothing to family BARK_DEVICE_KEYS
       await pushEngine.runScheduledTick(
-        Date.parse('2026-12-20T20:00:00+08:00'),
+        Date.parse('2026-12-20T19:00:00+08:00'),
       );
       expect(sender.barkCalls).toHaveLength(0);
 
@@ -636,6 +638,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
           siteTitle: '卡布<script>alert(1)</script>',
           hideSchoolName: true,
           cutoffHour: 16,
+          allergyKeywords: [],
           dislikeKeywords: ['菠萝'],
         },
         '2026-12-14T10:00:00.000Z',
@@ -644,10 +647,12 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
         {
           dailyPushEnabled: true,
           dailyPushTime: '23:45',
+          morningPushEnabled: true,
+          morningPushTime: '09:00',
           barkEnabled: true,
           wxpusherEnabled: true,
           sundayReminderEnabled: true,
-          sundayReminderTime: '20:00',
+          sundayReminderTime: '19:00',
           includeFamilyPassInLinks: true,
         },
         '2026-12-14T10:00:00.000Z',
@@ -686,8 +691,8 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     }
   });
 
-  it('includes todayDay HomeAdvice in both Bark plain text and escaped WxPusher HTML at 18:00', async () => {
-    const nowMs = Date.parse('2026-12-14T18:00:00+08:00');
+  it('includes todayDay HomeAdvice in both Bark plain text and escaped WxPusher HTML at 20:00', async () => {
+    const nowMs = Date.parse('2026-12-14T20:00:00+08:00');
     const sender = new FakePushSender();
     const { db, pushEngine, close } = createApp({
       dbPath,
@@ -736,8 +741,8 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     }
   });
 
-  it('omits stale todayDay HomeAdvice at 18:00 when todayDay has zero served dishes', async () => {
-    const nowMs = Date.parse('2026-12-14T18:00:00+08:00');
+  it('omits stale todayDay HomeAdvice at 20:00 when todayDay has zero served dishes', async () => {
+    const nowMs = Date.parse('2026-12-14T20:00:00+08:00');
     const sender = new FakePushSender();
     const { db, pushEngine, close } = createApp({
       dbPath: path.join(path.dirname(dbPath), 'stale-advice.db'),
@@ -781,6 +786,177 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.barkCalls[0]!.body).not.toContain('过期脏建议不应推送');
       expect(sender.wxCalls[0]!.content).not.toContain('过期脏建议不应推送');
+    } finally {
+      close();
+    }
+  });
+
+  it('dispatches 09:00 morning_today with HomeAdvice, deduplicates via user_version=4, respects toggle, and skips weekends', async () => {
+    const sender = new FakePushSender();
+    const morningMs = Date.parse('2026-12-15T09:00:00+08:00');
+    const { db, pushEngine, close } = createApp({
+      dbPath: path.join(path.dirname(dbPath), 'morning.db'),
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => morningMs,
+      pushSender: sender,
+      env: {
+        NODE_ENV: 'production',
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        PUBLIC_BASE_URL: 'https://kabu-menu.ethan-snacks.top',
+        BARK_DEVICE_KEYS: BARK_KEY_1,
+        WXPUSHER_APP_TOKEN: WXPUSHER_TOKEN,
+        WXPUSHER_TOPIC_IDS: '12345',
+      },
+    });
+
+    try {
+      expect(db.getSchemaVersion()).toBe(4);
+      db.savePublicSettings(
+        {
+          siteTitle: '宝宝每日食谱',
+          hideSchoolName: true,
+          cutoffHour: 16,
+          allergyKeywords: ['菠萝'],
+          dislikeKeywords: ['花卷'],
+        },
+        new Date(morningMs).toISOString(),
+      );
+      const week = makeWeekWithPineappleOnTuesday();
+      db.upsertWeek(week, null, new Date(morningMs).toISOString());
+
+      const tick1 = await pushEngine.runScheduledTick(morningMs);
+      expect(tick1.morningToday?.targetDate).toBe('2026-12-15');
+      expect(sender.barkCalls).toHaveLength(1);
+      expect(sender.barkCalls[0]!.title).toContain('🚨 含过敏「菠萝」');
+      expect(sender.barkCalls[0]!.title).toContain('今日（周二）在园食谱与回家建议');
+      expect(sender.barkCalls[0]!.body).toContain('🏠 今晚回家备餐建议');
+      expect(sender.barkCalls[0]!.body).toContain('📋 今日在园五餐明细');
+
+      // Dedup at 09:05
+      await pushEngine.runScheduledTick(Date.parse('2026-12-15T09:05:00+08:00'));
+      expect(sender.barkCalls).toHaveLength(1);
+
+      // Weekend 09:00 -> silent
+      await pushEngine.runScheduledTick(Date.parse('2026-12-19T09:00:00+08:00'));
+      expect(sender.barkCalls).toHaveLength(1);
+
+      // Disabled morningPushEnabled on Thursday 09:00 -> silent
+      db.savePushSettings(
+        {
+          dailyPushEnabled: true,
+          dailyPushTime: '20:00',
+          morningPushEnabled: false,
+          morningPushTime: '09:00',
+          barkEnabled: true,
+          wxpusherEnabled: true,
+          sundayReminderEnabled: true,
+          sundayReminderTime: '19:00',
+          includeFamilyPassInLinks: true,
+        },
+        new Date(morningMs).toISOString(),
+      );
+      const tickDisabled = await pushEngine.runScheduledTick(
+        Date.parse('2026-12-17T09:00:00+08:00'),
+      );
+      expect(tickDisabled.morningToday).toBeNull();
+      expect(sender.barkCalls).toHaveLength(1);
+    } finally {
+      close();
+    }
+  });
+
+  it('sendTestPush selects today during daytime and nearest upcoming served day after cutoffHour (never jumping to week end)', async () => {
+    const sender = new FakePushSender();
+    const { db, pushEngine, close } = createApp({
+      dbPath: path.join(path.dirname(dbPath), 'smart-test.db'),
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      pushSender: sender,
+      env: {
+        NODE_ENV: 'production',
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        BARK_DEVICE_KEYS: BARK_KEY_1,
+      },
+    });
+
+    try {
+      // Publish current week (Mon 12-14 .. Fri 12-18) AND next week (Mon 12-21 .. Fri 12-25)
+      const week1: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-18',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            date: '2026-12-18',
+            weekday: 5,
+            meals: {
+              breakfast: [{ name: '鲜蔬肉丝通心粉', allergyAlt: null, note: null, truncated: false }],
+              morning_snack: null,
+              lunch: null,
+              afternoon_snack: null,
+              dinner: null,
+            },
+          },
+        ],
+      };
+      const week2: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-21',
+        weekEnd: '2026-12-25',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            date: '2026-12-21',
+            weekday: 1,
+            meals: {
+              breakfast: [{ name: '小米南瓜粥', allergyAlt: null, note: null, truncated: false }],
+              morning_snack: null,
+              lunch: null,
+              afternoon_snack: null,
+              dinner: null,
+            },
+          },
+          {
+            date: '2026-12-25',
+            weekday: 5,
+            meals: {
+              breakfast: [{ name: '牛奶燕麦粥', allergyAlt: null, note: null, truncated: false }],
+              morning_snack: null,
+              lunch: null,
+              afternoon_snack: null,
+              dinner: null,
+            },
+          },
+        ],
+      };
+      db.upsertWeek(week1, null, '2026-12-14T08:00:00.000Z');
+      db.upsertWeek(week2, null, '2026-12-18T02:00:00.000Z');
+
+      // Friday 11:26 (< 16:00) -> selects today 2026-12-18 with morning format
+      const daytimeRes = await pushEngine.sendTestPush(
+        undefined,
+        Date.parse('2026-12-18T11:26:00+08:00'),
+      );
+      expect(daytimeRes.targetDate).toBe('2026-12-18');
+      expect(sender.barkCalls[0]!.title).toContain('[测试推送]');
+      expect(sender.barkCalls[0]!.title).toContain('今日（周五）');
+
+      // Friday 18:30 (>= 16:00) -> selects nearest upcoming served day 2026-12-21 (NOT 2026-12-25!)
+      const eveningRes = await pushEngine.sendTestPush(
+        undefined,
+        Date.parse('2026-12-18T18:30:00+08:00'),
+      );
+      expect(eveningRes.targetDate).toBe('2026-12-21');
+      expect(sender.barkCalls[1]!.title).toContain('[测试推送]');
+      expect(sender.barkCalls[1]!.title).toContain('12/21');
     } finally {
       close();
     }

@@ -6,20 +6,34 @@ export {
   getLogicalAdminTargetMonday,
   getMondayOfWeek,
   getShanghaiDateTime,
+  inferMondayFromHeaderDateText,
   isMondayDate,
   isValidCalendarDate,
   parseCalendarDate,
+  reanchorMenuWeekToMonday,
 } from './calendar.js';
 export type { ShanghaiDateTimeParts } from './calendar.js';
 
-export { matchDislikes } from './dislike.js';
-export type { DislikeMatchResult } from './dislike.js';
+export {
+  DISH_CATEGORIES,
+  DISH_CATEGORY_LABELS,
+  inferDishCategory,
+} from './dish-category.js';
+export type { DishCategory } from './dish-category.js';
+
+export { matchDietaryProfile, matchDislikes } from './dislike.js';
+export type {
+  DietaryMatchResult,
+  DietaryProfileInput,
+  DislikeMatchResult,
+} from './dislike.js';
 
 export { computeDraftWarnings } from './draft-warnings.js';
 
 export {
   collectServedDishes,
   dayHasServedDishes,
+  expandAllergyKeywordsWithDerivatives,
   resolveDayHomeGuide,
 } from './home-guide.js';
 export type { ResolvedHomeGuide } from './home-guide.js';

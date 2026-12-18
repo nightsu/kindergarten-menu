@@ -2,7 +2,9 @@ import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
   dayHasServedDishes,
-  matchDislikes,
+  matchDietaryProfile,
+  resolveDayHomeGuide,
+  type DietaryProfileInput,
   type DishItem,
   type MenuDay,
   type MenuWeek,
@@ -38,6 +40,7 @@ export interface FormattedPushMessage {
   wxPusherSummary: string;
   wxPusherHtml: string;
   deepLinkUrl: string | undefined;
+  matchedAllergies: string[];
   matchedDislikes: string[];
 }
 
@@ -69,49 +72,64 @@ export function buildAdminLink(baseUrl: string | null): string | undefined {
   return cleanBase ? `${cleanBase}/admin` : undefined;
 }
 
-function collectDayDislikes(
+function collectDayDietaryMatches(
   day: MenuDay,
-  keywords: readonly string[],
-): string[] {
-  const seen = new Set<string>();
-  const matched: string[] = [];
+  profile: DietaryProfileInput,
+): { matchedAllergies: string[]; matchedDislikes: string[] } {
+  const seenAllergy = new Set<string>();
+  const seenDislike = new Set<string>();
+  const matchedAllergies: string[] = [];
+  const matchedDislikes: string[] = [];
+
   for (const slot of MEAL_SLOTS) {
     const dishes = day.meals[slot];
     if (!dishes) {
       continue;
     }
     for (const dish of dishes) {
-      const res = matchDislikes(dish, keywords);
-      for (const kw of res.matchedKeywords) {
+      const res = matchDietaryProfile(dish, profile);
+      for (const kw of res.allergy.matchedKeywords) {
         const lower = kw.toLowerCase();
-        if (!seen.has(lower)) {
-          seen.add(lower);
-          matched.push(kw);
+        if (!seenAllergy.has(lower)) {
+          seenAllergy.add(lower);
+          matchedAllergies.push(kw);
+        }
+      }
+      for (const kw of res.dislike.matchedKeywords) {
+        const lower = kw.toLowerCase();
+        if (!seenDislike.has(lower) && !seenAllergy.has(lower)) {
+          seenDislike.add(lower);
+          matchedDislikes.push(kw);
         }
       }
     }
   }
-  return matched;
+  return { matchedAllergies, matchedDislikes };
 }
 
 function formatDishPlain(
   dish: DishItem,
-  keywords: readonly string[],
+  profile: DietaryProfileInput,
 ): string {
-  const res = matchDislikes(dish, keywords);
-  const flag = res.hasMatch ? '🍍' : '';
+  const res = matchDietaryProfile(dish, profile);
+  const flag = res.allergy.hasMatch ? '🚨' : res.dislike.hasMatch ? '🍍' : '';
   const alt = dish.allergyAlt ? `（过敏替代：${dish.allergyAlt}）` : '';
   return `${flag}${dish.name}${alt}`;
 }
 
 function formatDishHtml(
   dish: DishItem,
-  keywords: readonly string[],
+  profile: DietaryProfileInput,
 ): string {
-  const res = matchDislikes(dish, keywords);
-  const nameHtml = res.hasMatch
-    ? `<strong style="color:#ae4613;">🍍${escapeHtml(dish.name)}</strong>`
-    : escapeHtml(dish.name);
+  const res = matchDietaryProfile(dish, profile);
+  let nameHtml: string;
+  if (res.allergy.hasMatch) {
+    nameHtml = `<strong style="color:#b91c1c;">🚨${escapeHtml(dish.name)}</strong>`;
+  } else if (res.dislike.hasMatch) {
+    nameHtml = `<strong style="color:#ae4613;">🍍${escapeHtml(dish.name)}</strong>`;
+  } else {
+    nameHtml = escapeHtml(dish.name);
+  }
   const altHtml = dish.allergyAlt
     ? `<span style="color:#666;">（过敏替代：${escapeHtml(dish.allergyAlt)}）</span>`
     : '';
@@ -133,6 +151,19 @@ function formatTodayRecapLine(todayDay: MenuDay): string | null {
   return parts.join('；');
 }
 
+function buildDietaryAlertTitlePrefix(
+  matchedAllergies: readonly string[],
+  matchedDislikes: readonly string[],
+): string | null {
+  if (matchedAllergies.length > 0) {
+    return `🚨 含过敏「${matchedAllergies.join('、')}」`;
+  }
+  if (matchedDislikes.length > 0) {
+    return `🍍 含「${matchedDislikes.join('、')}」`;
+  }
+  return null;
+}
+
 export interface FormatTomorrowMenuInput {
   tomorrowDay: MenuDay;
   tomorrowWeek: MenuWeek;
@@ -140,22 +171,39 @@ export interface FormatTomorrowMenuInput {
   settings: PublicSettings;
   deepLinkUrl: string | undefined;
   titlePrefix?: string;
+  dayContextLabel?: string;
 }
 
 export function formatTomorrowMenuMessage(
   input: FormatTomorrowMenuInput,
 ): FormattedPushMessage {
-  const { tomorrowDay, todayDay, settings, deepLinkUrl, titlePrefix } = input;
-  const keywords = settings.dislikeKeywords;
-  const matchedDislikes = collectDayDislikes(tomorrowDay, keywords);
+  const {
+    tomorrowDay,
+    todayDay,
+    settings,
+    deepLinkUrl,
+    titlePrefix,
+    dayContextLabel = '明日',
+  } = input;
+  const profile: DietaryProfileInput = {
+    allergyKeywords: settings.allergyKeywords,
+    dislikeKeywords: settings.dislikeKeywords,
+  };
+  const { matchedAllergies, matchedDislikes } = collectDayDietaryMatches(
+    tomorrowDay,
+    profile,
+  );
   const weekdayLabel = formatWeekdayCn(tomorrowDay.weekday);
   const dateLabel = formatMonthDay(tomorrowDay.date);
 
   const prefix = titlePrefix ? `${titlePrefix} ` : '';
-  const title =
-    matchedDislikes.length > 0
-      ? `${prefix}🍍 含「${matchedDislikes.join('、')}」· 明日（${weekdayLabel}）食谱预告 · ${dateLabel}`
-      : `${prefix}🌙 明日（${weekdayLabel}）食谱预告 · ${dateLabel}`;
+  const alertPrefix = buildDietaryAlertTitlePrefix(
+    matchedAllergies,
+    matchedDislikes,
+  );
+  const title = alertPrefix
+    ? `${prefix}${alertPrefix} · ${dayContextLabel}（${weekdayLabel}）食谱预告 · ${dateLabel}`
+    : `${prefix}🌙 ${dayContextLabel}（${weekdayLabel}）食谱预告 · ${dateLabel}`;
 
   const plainLines: string[] = [];
   const htmlBlocks: string[] = [];
@@ -164,12 +212,24 @@ export function formatTomorrowMenuMessage(
     `<div style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:#222823;line-height:1.6;">`,
   );
   htmlBlocks.push(
-    `<h3 style="margin:0 0 8px 0;color:#222823;">${escapeHtml(settings.siteTitle)} · ${escapeHtml(weekdayLabel)}（${escapeHtml(dateLabel)}）</h3>`,
+    `<h3 style="margin:0 0 8px 0;color:#222823;">${escapeHtml(settings.siteTitle)} · ${escapeHtml(dayContextLabel)} ${escapeHtml(weekdayLabel)}（${escapeHtml(dateLabel)}）</h3>`,
   );
 
-  if (matchedDislikes.length > 0) {
+  if (matchedAllergies.length > 0) {
+    plainLines.push(
+      `🚨 过敏预警：${dayContextLabel}含「${matchedAllergies.join('、')}」`,
+    );
     htmlBlocks.push(
-      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 忌口雷达提醒：明日包含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#b91c1c;font-weight:600;">🚨 过敏预警：${escapeHtml(dayContextLabel)}包含「${escapeHtml(matchedAllergies.join('、'))}」，请提前提醒老师注意替代</p>`,
+    );
+  }
+
+  if (matchedDislikes.length > 0) {
+    plainLines.push(
+      `🍍 不爱吃提醒：${dayContextLabel}含「${matchedDislikes.join('、')}」`,
+    );
+    htmlBlocks.push(
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：${escapeHtml(dayContextLabel)}包含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
     );
   }
 
@@ -180,12 +240,12 @@ export function formatTomorrowMenuMessage(
     }
     const label = MEAL_SLOT_LABELS[slot];
     const plainList = dishes
-      .map((dish) => formatDishPlain(dish, keywords))
+      .map((dish) => formatDishPlain(dish, profile))
       .join('、');
     plainLines.push(`${label}：${plainList}`);
 
     const htmlList = dishes
-      .map((dish) => formatDishHtml(dish, keywords))
+      .map((dish) => formatDishHtml(dish, profile))
       .join('、');
     htmlBlocks.push(
       `<p style="margin:4px 0;"><strong>${escapeHtml(label)}：</strong>${htmlList}</p>`,
@@ -239,9 +299,11 @@ export function formatTomorrowMenuMessage(
   const barkBody =
     plainLines.length > 0 ? plainLines.join('\n') : '明日暂无具体菜品记录';
   const summarySource =
-    matchedDislikes.length > 0
-      ? `🍍含${matchedDislikes.join('、')} | ${plainLines.slice(0, 2).join(' / ')}`
-      : plainLines.slice(0, 2).join(' / ') || title;
+    matchedAllergies.length > 0
+      ? `🚨含过敏${matchedAllergies.join('、')} | ${plainLines.slice(1, 3).join(' / ')}`
+      : matchedDislikes.length > 0
+        ? `🍍含${matchedDislikes.join('、')} | ${plainLines.slice(1, 3).join(' / ')}`
+        : plainLines.slice(0, 2).join(' / ') || title;
   const wxPusherSummary = summarySource.slice(0, 90);
 
   return {
@@ -250,6 +312,128 @@ export function formatTomorrowMenuMessage(
     wxPusherSummary,
     wxPusherHtml: htmlBlocks.join(''),
     deepLinkUrl,
+    matchedAllergies,
+    matchedDislikes,
+  };
+}
+
+export interface FormatTodayMorningInput {
+  todayDay: MenuDay;
+  todayWeek: MenuWeek;
+  settings: PublicSettings;
+  deepLinkUrl: string | undefined;
+  titlePrefix?: string;
+}
+
+export function formatTodayMorningMessage(
+  input: FormatTodayMorningInput,
+): FormattedPushMessage {
+  const { todayDay, settings, deepLinkUrl, titlePrefix } = input;
+  const profile: DietaryProfileInput = {
+    allergyKeywords: settings.allergyKeywords,
+    dislikeKeywords: settings.dislikeKeywords,
+  };
+  const { matchedAllergies, matchedDislikes } = collectDayDietaryMatches(
+    todayDay,
+    profile,
+  );
+  const weekdayLabel = formatWeekdayCn(todayDay.weekday);
+  const dateLabel = formatMonthDay(todayDay.date);
+  const guide = resolveDayHomeGuide(todayDay, profile);
+
+  const prefix = titlePrefix ? `${titlePrefix} ` : '';
+  const alertPrefix = buildDietaryAlertTitlePrefix(
+    matchedAllergies,
+    matchedDislikes,
+  );
+  const title = alertPrefix
+    ? `${prefix}${alertPrefix} · 今日（${weekdayLabel}）在园食谱与回家建议 · ${dateLabel}`
+    : `${prefix}☀️ 今日（${weekdayLabel}）在园食谱与回家建议 · ${dateLabel}`;
+
+  const plainLines: string[] = [];
+  const htmlBlocks: string[] = [];
+
+  htmlBlocks.push(
+    `<div style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:#222823;line-height:1.6;">`,
+  );
+  htmlBlocks.push(
+    `<h3 style="margin:0 0 8px 0;color:#222823;">${escapeHtml(settings.siteTitle)} · 今日 ${escapeHtml(weekdayLabel)}（${escapeHtml(dateLabel)}）</h3>`,
+  );
+
+  if (matchedAllergies.length > 0) {
+    plainLines.push(`🚨 过敏预警：今日含「${matchedAllergies.join('、')}」`);
+    htmlBlocks.push(
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fef2f2;border:1px solid #fca5a5;border-radius:8px;color:#b91c1c;font-weight:600;">🚨 过敏预警：今日在园含「${escapeHtml(matchedAllergies.join('、'))}」，请提醒老师注意过敏替代</p>`,
+    );
+  }
+
+  if (matchedDislikes.length > 0) {
+    plainLines.push(`🍍 不爱吃提醒：今日含「${matchedDislikes.join('、')}」`);
+    htmlBlocks.push(
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：今日在园含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+    );
+  }
+
+  if (guide) {
+    plainLines.push(`🏠 今晚回家备餐建议：${guide.headline}`);
+    plainLines.push(`🥗 宜补：${guide.shouldEat.join('；')}`);
+    plainLines.push(`🚫 少吃/避重：${guide.avoidOrLess.join('；')}`);
+    plainLines.push('');
+
+    htmlBlocks.push(
+      `<div style="margin:0 0 12px 0;padding:10px 12px;background:#f5f9f6;border:1px solid #d5e6da;border-radius:10px;font-size:13px;color:#222823;">` +
+        `<p style="margin:0 0 4px 0;"><strong>🏠 今晚回家备餐建议：${escapeHtml(guide.headline)}</strong></p>` +
+        `<p style="margin:2px 0;color:#266848;"><strong>🥗 宜补：</strong>${escapeHtml(guide.shouldEat.join('；'))}</p>` +
+        `<p style="margin:2px 0;color:#9b4d14;"><strong>🚫 少吃/避重：</strong>${escapeHtml(guide.avoidOrLess.join('；'))}</p>` +
+        `</div>`,
+    );
+  }
+
+  plainLines.push('📋 今日在园五餐明细');
+  htmlBlocks.push(
+    `<p style="margin:6px 0 4px 0;font-size:13px;color:#5f665f;"><strong>📋 今日在园五餐明细</strong></p>`,
+  );
+
+  for (const slot of MEAL_SLOTS) {
+    const dishes = todayDay.meals[slot];
+    if (!dishes || dishes.length === 0) {
+      continue;
+    }
+    const label = MEAL_SLOT_LABELS[slot];
+    const plainList = dishes
+      .map((dish) => formatDishPlain(dish, profile))
+      .join('、');
+    plainLines.push(`${label}：${plainList}`);
+
+    const htmlList = dishes
+      .map((dish) => formatDishHtml(dish, profile))
+      .join('、');
+    htmlBlocks.push(
+      `<p style="margin:4px 0;"><strong>${escapeHtml(label)}：</strong>${htmlList}</p>`,
+    );
+  }
+
+  if (deepLinkUrl) {
+    htmlBlocks.push(
+      `<p style="margin:12px 0 0 0;font-size:13px;"><a href="${escapeHtml(deepLinkUrl)}" style="color:#ae4613;">点击查看今日完整食谱 →</a></p>`,
+    );
+  }
+  htmlBlocks.push(`</div>`);
+
+  const barkBody =
+    plainLines.length > 0 ? plainLines.join('\n') : '今日暂无具体菜品记录';
+  const summarySource = guide
+    ? `🏠${guide.headline} | ${matchedAllergies.length > 0 ? `🚨含过敏${matchedAllergies.join('、')}` : matchedDislikes.length > 0 ? `🍍含${matchedDislikes.join('、')}` : `今日${weekdayLabel}`}`
+    : plainLines.slice(0, 2).join(' / ') || title;
+  const wxPusherSummary = summarySource.slice(0, 90);
+
+  return {
+    title,
+    barkBody,
+    wxPusherSummary,
+    wxPusherHtml: htmlBlocks.join(''),
+    deepLinkUrl,
+    matchedAllergies,
     matchedDislikes,
   };
 }

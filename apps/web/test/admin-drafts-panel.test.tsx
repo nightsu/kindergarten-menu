@@ -1,13 +1,20 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type { MenuDraftResponse } from '@kabu-menu/shared';
+import type {
+  AdminWeekResponse,
+  MenuDraftResponse,
+  PublicSettings,
+  PushChannelStatus,
+  PushSettings,
+} from '@kabu-menu/shared';
+import { AdminMenusTab } from '../src/components/AdminMenusTab.js';
+import { AdminPreferencesTab } from '../src/components/AdminPreferencesTab.js';
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '../src/components/arc/tabs/tabs.js';
-import { AdminDraftsPanel } from '../src/components/AdminDraftsPanel.js';
 
 const SAMPLE_DRAFT: MenuDraftResponse = {
   id: '5f892dc0-37b4-429d-9ca6-2ff0232a8319',
@@ -43,7 +50,7 @@ const SAMPLE_DRAFT: MenuDraftResponse = {
             { name: '红烧龙利鱼', allergyAlt: null, note: null, truncated: false },
           ],
           afternoon_snack: [
-            { name: '混合坚果', allergyAlt: null, note: null, truncated: false },
+            { name: '桂花米糕', allergyAlt: null, note: null, truncated: false },
           ],
           dinner: null,
         },
@@ -52,44 +59,188 @@ const SAMPLE_DRAFT: MenuDraftResponse = {
   },
 };
 
-describe('AdminDraftsPanel render safety with non-empty drafts', () => {
-  it('renders pending draft and AdminWeekEditor cleanly without throwing', () => {
+const SAMPLE_PUBLISHED_WEEKS: AdminWeekResponse[] = [
+  {
+    week: {
+      schemaVersion: 1,
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-18',
+      headerDateText: '2026. 12. 14-2026. 12. 18',
+      schoolName: '阳光森林示例幼儿园',
+      days: [
+        {
+          date: '2026-12-18',
+          weekday: 5,
+          meals: {
+            breakfast: [
+              { name: '鲜蔬肉丝通心粉', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: [
+              { name: '红烧狮子头', allergyAlt: null, note: null, truncated: false },
+            ],
+            afternoon_snack: null,
+            dinner: null,
+          },
+        },
+      ],
+    },
+    imageUrl: '/api/public/images/demo.jpg',
+    revision: 1,
+    hasPreviousRevision: false,
+    previousRevision: null,
+    updatedAt: '2026-12-14T08:00:00.000Z',
+  },
+  {
+    week: {
+      schemaVersion: 1,
+      weekStart: '2026-12-21',
+      weekEnd: '2026-12-25',
+      headerDateText: null,
+      schoolName: null,
+      days: [
+        {
+          date: '2026-12-21',
+          weekday: 1,
+          meals: {
+            breakfast: [
+              { name: '小米南瓜粥', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: null,
+            afternoon_snack: null,
+            dinner: null,
+          },
+        },
+      ],
+    },
+    imageUrl: null,
+    revision: 1,
+    hasPreviousRevision: false,
+    previousRevision: null,
+    updatedAt: '2026-12-18T02:00:00.000Z',
+  },
+];
+
+const SAMPLE_SETTINGS: PublicSettings = {
+  siteTitle: '宝宝每日食谱',
+  hideSchoolName: true,
+  cutoffHour: 16,
+  allergyKeywords: ['芒果'],
+  dislikeKeywords: ['菠萝'],
+};
+
+const SAMPLE_PUSH_SETTINGS: PushSettings = {
+  dailyPushEnabled: true,
+  dailyPushTime: '20:00',
+  morningPushEnabled: true,
+  morningPushTime: '09:00',
+  barkEnabled: true,
+  wxpusherEnabled: true,
+  sundayReminderEnabled: true,
+  sundayReminderTime: '19:00',
+  includeFamilyPassInLinks: true,
+};
+
+const SAMPLE_CHANNEL_STATUS: PushChannelStatus = {
+  bark: {
+    configured: true,
+    deviceCount: 1,
+    maskedKeys: ['******'],
+    serverUrl: 'https://api.day.app',
+    adminReminderReady: true,
+    maskedAdminKeys: ['******'],
+  },
+  wxpusher: {
+    configured: false,
+    maskedAppToken: null,
+    topicIds: [],
+  },
+  publicBaseUrl: 'https://kabu-menu.ethan-snacks.top',
+};
+
+describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
+  it('renders zero-date-picker upload, pending draft preview + confirm publish, and [本周] default published week with delete', () => {
     const html = renderToString(
-      <AdminDraftsPanel
-        initialMonday="2026-12-21"
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
         drafts={[SAMPLE_DRAFT]}
         dailyQuota={{ date: '2026-12-18', used: 2, limit: 20 }}
-        publishedWeeks={[]}
+        publishedWeeks={SAMPLE_PUBLISHED_WEEKS}
         onUploadAndParse={async () => SAMPLE_DRAFT}
         onPublishDraft={async () => {}}
         onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
       />,
     );
 
-    expect(html).toContain('待审阅草稿');
-    expect(html).toContain('草稿人工核对');
-    expect(html).toContain('2026-12-21');
+    expect(html).toContain('上传食谱图一键识别');
+    expect(html).toContain('无需手动选日期');
+    expect(html).toContain('待确认发布：');
+    expect(html).toContain('12/21 – 12/25');
+    expect(html).toContain('归属周不对？点此改期');
     expect(html).toContain('确认无误并发布');
+    expect(html).toContain('本周');
+    expect(html).toContain('下周');
+    expect(html).toContain('鲜蔬肉丝通心粉');
+    expect(html).toContain('重算回家建议');
+    expect(html).toContain('删除该周');
   });
 
-  it('marks force-mounted drafts tabpanel as hidden and inactive when another tab is active', () => {
+  it('renders AdminPreferencesTab with dual-track dietary inputs and dual-window push toggles', () => {
     const html = renderToString(
-      <Tabs value="settings">
+      <AdminPreferencesTab
+        settings={SAMPLE_SETTINGS}
+        pushSettings={SAMPLE_PUSH_SETTINGS}
+        channelStatus={SAMPLE_CHANNEL_STATUS}
+        recentLogs={[
+          {
+            id: 1,
+            targetDate: '2026-12-18',
+            channel: 'bark',
+            triggerType: 'morning_today',
+            status: 'sent',
+            detail: 'sent 1 device',
+            sentAt: '2026-12-18T01:00:00.000Z',
+          },
+        ]}
+        familyPassEnabled
+        familyShareUrl="https://kabu-menu.ethan-snacks.top/?k=demo"
+        testing={false}
+        lastTestResult={null}
+        onSaveSettings={async () => {}}
+        onSavePushSettings={async () => {}}
+        onSendTestPush={async () => {}}
+      />,
+    );
+
+    expect(html).toContain('过敏食材（严格规避）');
+    expect(html).toContain('不爱吃 / 挑食食材');
+    expect(html).toContain('前一晚明日食谱预告');
+    expect(html).toContain('当天上午食谱与回家备餐建议');
+    expect(html).toContain('上午食谱与备餐');
+  });
+
+  it('marks force-mounted menus tabpanel as hidden and inactive when preferences tab is active', () => {
+    const html = renderToString(
+      <Tabs value="preferences">
         <TabsList aria-label="后台分区">
-          <TabsTrigger value="drafts">草稿箱</TabsTrigger>
-          <TabsTrigger value="settings">站点与分享</TabsTrigger>
+          <TabsTrigger value="menus">食谱与传图</TabsTrigger>
+          <TabsTrigger value="preferences">偏好与推送</TabsTrigger>
         </TabsList>
-        <TabsContent value="drafts" forceMount hidden>
-          <div>草稿内容面板</div>
+        <TabsContent value="menus" forceMount hidden>
+          <div>食谱面板</div>
         </TabsContent>
-        <TabsContent value="settings">
-          <div>设置内容面板</div>
+        <TabsContent value="preferences">
+          <div>偏好面板</div>
         </TabsContent>
       </Tabs>,
     );
 
     expect(html).toContain('data-state="inactive"');
     expect(html).toContain('hidden=""');
-    expect(html).toContain('设置内容面板');
+    expect(html).toContain('偏好面板');
   });
 });

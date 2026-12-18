@@ -20,24 +20,22 @@ import {
   TabsTrigger,
 } from '@/components/arc/tabs/tabs';
 import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
-import {
-  getLogicalAdminTargetMonday,
-  type AdminBootstrapResponse,
-  type AdminDraftsListResponse,
-  type MenuDraftResponse,
-  type MenuWeek,
-  type PublicSettings,
-  type PushDispatchResponse,
-  type PushSettings,
+import type {
+  AdminBootstrapResponse,
+  AdminDraftsListResponse,
+  MenuDraftResponse,
+  MenuWeek,
+  PublicSettings,
+  PushDispatchResponse,
+  PushSettings,
 } from '@kabu-menu/shared';
-import { AdminDraftsPanel } from '../components/AdminDraftsPanel.js';
-import { AdminPushPanel } from '../components/AdminPushPanel.js';
-import { AdminSettingsPanel } from '../components/AdminSettingsPanel.js';
-import { AdminWeekEditor } from '../components/AdminWeekEditor.js';
+import { AdminMenusTab } from '../components/AdminMenusTab.js';
+import { AdminPreferencesTab } from '../components/AdminPreferencesTab.js';
 import { PixelRobotMark } from '../components/PixelRobotMark.js';
 import {
   AdminApiError,
   deleteAdminDraft,
+  deleteAdminWeek,
   fetchAdminBootstrap,
   fetchAdminDrafts,
   fetchAdminSession,
@@ -46,7 +44,6 @@ import {
   logoutAdmin,
   parseMenuImageToDraft,
   publishAdminDraft,
-  rollbackAdminWeek,
   saveAdminPushSettings,
   saveAdminSettings,
   saveAdminWeek,
@@ -55,7 +52,7 @@ import {
 import { useAppTheme } from '../lib/theme.js';
 import styles from './AdminPage.module.css';
 
-type AdminTab = 'drafts' | 'weeks' | 'push' | 'settings';
+type AdminTab = 'menus' | 'preferences';
 
 interface AdminErrorBoundaryProps {
   children: ReactNode;
@@ -133,7 +130,7 @@ export default function AdminPage() {
   const [draftsData, setDraftsData] = useState<AdminDraftsListResponse | null>(
     null,
   );
-  const [activeTab, setActiveTab] = useState<AdminTab>('drafts');
+  const [activeTab, setActiveTab] = useState<AdminTab>('menus');
   const [password, setPassword] = useState('');
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -145,7 +142,6 @@ export default function AdminPage() {
     title: string;
     text: string;
   } | null>(null);
-  const [editorVersion, setEditorVersion] = useState(0);
 
   const loadBootstrap = useCallback(async () => {
     const [data, drafts] = await Promise.all([
@@ -208,7 +204,9 @@ export default function AdminPage() {
           : '';
         setLoginError(`${err.message}${waitHint}`);
       } else {
-        setLoginError(err instanceof Error ? err.message : '密码验证失败，请核对后重试');
+        setLoginError(
+          err instanceof Error ? err.message : '密码验证失败，请核对后重试',
+        );
       }
     } finally {
       setLoggingIn(false);
@@ -226,7 +224,6 @@ export default function AdminPage() {
   const handleUploadAndParse = async (params: {
     blob: Blob;
     filename: string;
-    weekStart: string;
   }): Promise<MenuDraftResponse | null> => {
     setNotice(null);
     try {
@@ -243,7 +240,7 @@ export default function AdminPage() {
         setNotice({
           tone: 'success',
           title: 'AI 视觉识别完成',
-          text: `已由 ${result.draft.modelUsed} 生成结构化草稿与回家营养建议，请在下方核对后发布。`,
+          text: `已由 ${result.draft.modelUsed} 识别归属周 ${result.draft.targetWeekStart} 并生成回家营养建议，请在下方确认发布。`,
         });
       }
       return result.draft;
@@ -255,7 +252,10 @@ export default function AdminPage() {
       setNotice({
         tone: 'danger',
         title: 'AI 识别未完成',
-        text: err instanceof Error ? err.message : '请检查模型配置或更换清晰原图重试',
+        text:
+          err instanceof Error
+            ? err.message
+            : '请检查模型配置或更换清晰原图重试',
       });
       const latestDrafts = await fetchAdminDrafts().catch(() => null);
       if (latestDrafts) {
@@ -274,7 +274,6 @@ export default function AdminPage() {
     try {
       const saved = await publishAdminDraft(draftId, week, options);
       await loadBootstrap();
-      setEditorVersion((v) => v + 1);
       setNotice({
         tone: 'success',
         title: '周食谱已发布上线',
@@ -288,7 +287,8 @@ export default function AdminPage() {
       setNotice({
         tone: 'danger',
         title: '发布草稿失败',
-        text: err instanceof Error ? err.message : '请检查各餐字段长度与格式后重试',
+        text:
+          err instanceof Error ? err.message : '请检查各餐字段长度与格式后重试',
       });
       throw err;
     }
@@ -314,19 +314,21 @@ export default function AdminPage() {
     }
   };
 
-  const handleSaveWeek = async (
+  const handleSavePublishedWeek = async (
     week: MenuWeek,
-    options: { pushImmediately: boolean },
+    noticeTitle = '周食谱已保存更新',
+    noticeText?: string,
   ) => {
     setNotice(null);
     try {
-      const saved = await saveAdminWeek(week, options);
+      const saved = await saveAdminWeek(week, { pushImmediately: false });
       await loadBootstrap();
-      setEditorVersion((v) => v + 1);
       setNotice({
         tone: 'success',
-        title: '周食谱已保存更新',
-        text: `${saved.week.weekStart} 周食谱已更新至 v${saved.revision}${formatPushDispatchSummary(saved.pushDispatch)}`,
+        title: noticeTitle,
+        text:
+          noticeText ??
+          `${saved.week.weekStart} 周食谱已更新至 v${saved.revision}。`,
       });
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
@@ -342,16 +344,15 @@ export default function AdminPage() {
     }
   };
 
-  const handleRollbackWeek = async (weekStart: string) => {
+  const handleDeletePublishedWeek = async (weekStart: string) => {
     setNotice(null);
     try {
-      const restored = await rollbackAdminWeek(weekStart);
+      await deleteAdminWeek(weekStart);
       await loadBootstrap();
-      setEditorVersion((v) => v + 1);
       setNotice({
         tone: 'success',
-        title: '已回滚到上一版本',
-        text: `${weekStart} 周食谱已恢复，当前版本号 v${restored.revision}。`,
+        title: '已删除该周食谱',
+        text: `${weekStart} 周食谱及对应历史快照已清理。`,
       });
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
@@ -360,8 +361,8 @@ export default function AdminPage() {
       }
       setNotice({
         tone: 'danger',
-        title: '回滚失败',
-        text: err instanceof Error ? err.message : '未能恢复上一版本，请重试',
+        title: '删除周食谱失败',
+        text: err instanceof Error ? err.message : '请刷新页面后重试',
       });
       throw err;
     }
@@ -374,6 +375,11 @@ export default function AdminPage() {
       if (err instanceof AdminApiError && err.status === 401) {
         setAuthenticated(false);
       }
+      setNotice({
+        tone: 'danger',
+        title: '回家营养建议生成失败',
+        text: err instanceof Error ? err.message : '请稍后重试',
+      });
       throw err;
     }
   };
@@ -390,7 +396,7 @@ export default function AdminPage() {
       }
       setNotice({
         tone: 'danger',
-        title: '保存站点设置失败',
+        title: '保存设置失败',
         text: err instanceof Error ? err.message : '请检查输入后重试',
       });
       throw err;
@@ -515,21 +521,15 @@ export default function AdminPage() {
     );
   }
 
-  const initialMonday = getLogicalAdminTargetMonday(bootstrap.serverTime);
   const draftCount = draftsData?.drafts.length ?? 0;
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.brand}>
-          <PixelRobotMark size={36} />
+          <PixelRobotMark size={34} />
           <div>
-            <h1 className={styles.title}>
-              食谱管理后台 · {bootstrap.settings.siteTitle}
-            </h1>
-            <p className={styles.subtitle}>
-              AI 识图草稿审校、周食谱编辑回滚、定时推送与站点设置
-            </p>
+            <h1 className={styles.title}>食谱管理后台</h1>
           </div>
         </div>
 
@@ -562,7 +562,7 @@ export default function AdminPage() {
               aria-hidden="true"
               className={styles.buttonIcon}
             />
-            退出登录
+            退出
           </Button>
         </div>
       </header>
@@ -583,8 +583,8 @@ export default function AdminPage() {
           onValueChange={(next) => setActiveTab(next as AdminTab)}
         >
           <TabsList aria-label="管理后台功能分区">
-            <TabsTrigger value="drafts">
-              AI 识图草稿箱
+            <TabsTrigger value="menus">
+              食谱与传图
               {draftCount > 0 ? (
                 <>
                   {' '}
@@ -594,20 +594,18 @@ export default function AdminPage() {
                 </>
               ) : null}
             </TabsTrigger>
-            <TabsTrigger value="weeks">周食谱管理</TabsTrigger>
-            <TabsTrigger value="push">推送通知</TabsTrigger>
-            <TabsTrigger value="settings">站点与分享</TabsTrigger>
+            <TabsTrigger value="preferences">偏好与推送</TabsTrigger>
           </TabsList>
 
           <TabsContent
-            value="drafts"
+            value="menus"
             forceMount
-            hidden={activeTab !== 'drafts'}
+            hidden={activeTab !== 'menus'}
             className={styles.tabContent}
           >
             <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
-              <AdminDraftsPanel
-                initialMonday={initialMonday}
+              <AdminMenusTab
+                serverTime={bootstrap.serverTime}
                 drafts={draftsData?.drafts ?? []}
                 dailyQuota={draftsData?.dailyQuota ?? null}
                 publishedWeeks={bootstrap.weeks}
@@ -615,43 +613,33 @@ export default function AdminPage() {
                 onPublishDraft={handlePublishDraft}
                 onDeleteDraft={handleDeleteDraft}
                 onGenerateAdvice={handleGenerateAdvice}
+                onSavePublishedWeek={handleSavePublishedWeek}
+                onDeletePublishedWeek={handleDeletePublishedWeek}
               />
             </AdminSectionErrorBoundary>
           </TabsContent>
 
-          <TabsContent value="weeks" className={styles.tabContent}>
+          <TabsContent
+            value="preferences"
+            forceMount
+            hidden={activeTab !== 'preferences'}
+            className={styles.tabContent}
+          >
             <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
-              <AdminWeekEditor
-                key={editorVersion}
-                initialMonday={initialMonday}
-                publishedWeeks={bootstrap.weeks}
-                onGenerateAdvice={handleGenerateAdvice}
-                onSave={handleSaveWeek}
-                onRollback={handleRollbackWeek}
+              <AdminPreferencesTab
+                settings={bootstrap.settings}
+                pushSettings={bootstrap.pushSettings}
+                channelStatus={bootstrap.pushChannelStatus}
+                recentLogs={bootstrap.recentPushLogs}
+                familyPassEnabled={bootstrap.familyPassEnabled}
+                familyShareUrl={bootstrap.familyShareUrl}
+                testing={sendingTestPush}
+                lastTestResult={lastTestResult}
+                onSaveSettings={handleSaveSettings}
+                onSavePushSettings={handleSavePushSettings}
+                onSendTestPush={handleSendTestPush}
               />
             </AdminSectionErrorBoundary>
-          </TabsContent>
-
-          <TabsContent value="push" className={styles.tabContent}>
-            <AdminPushPanel
-              pushSettings={bootstrap.pushSettings}
-              channelStatus={bootstrap.pushChannelStatus}
-              recentLogs={bootstrap.recentPushLogs}
-              familyPassEnabled={bootstrap.familyPassEnabled}
-              testing={sendingTestPush}
-              lastTestResult={lastTestResult}
-              onSave={handleSavePushSettings}
-              onSendTest={handleSendTestPush}
-            />
-          </TabsContent>
-
-          <TabsContent value="settings" className={styles.tabContent}>
-            <AdminSettingsPanel
-              settings={bootstrap.settings}
-              familyPassEnabled={bootstrap.familyPassEnabled}
-              familyShareUrl={bootstrap.familyShareUrl}
-              onSave={handleSaveSettings}
-            />
           </TabsContent>
         </Tabs>
       </main>

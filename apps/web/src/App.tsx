@@ -488,13 +488,16 @@ function PublicMenuView() {
     if (awaitingTonightPreload) {
       return null;
     }
-    const dislikeKeywords = bootstrap.settings.dislikeKeywords;
+    const dietaryProfile = {
+      allergyKeywords: bootstrap.settings.allergyKeywords,
+      dislikeKeywords: bootstrap.settings.dislikeKeywords,
+    };
     if (
       isViewingDefaultTarget &&
       resolution.reason !== 'today' &&
       todayMenuDay
     ) {
-      const todayGuide = resolveDayHomeGuide(todayMenuDay, dislikeKeywords);
+      const todayGuide = resolveDayHomeGuide(todayMenuDay, dietaryProfile);
       if (todayGuide) {
         return {
           date: todayMenuDay.date,
@@ -505,7 +508,7 @@ function PublicMenuView() {
       }
     }
     if (currentDay) {
-      const dayGuide = resolveDayHomeGuide(currentDay, dislikeKeywords);
+      const dayGuide = resolveDayHomeGuide(currentDay, dietaryProfile);
       if (dayGuide) {
         return {
           date: currentDay.date,
@@ -615,6 +618,7 @@ function PublicMenuView() {
                   key={slot}
                   slot={slot}
                   dishes={currentDay.meals[slot]}
+                  allergyKeywords={bootstrap.settings.allergyKeywords}
                   dislikeKeywords={bootstrap.settings.dislikeKeywords}
                   isActiveSlot={
                     currentDay.date === resolution.todayDate &&

@@ -954,15 +954,15 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
       );
     legacy.close();
 
-    // Opening with MenuDatabase must atomically migrate v2 -> v3 and preserve existing data
+    // Opening with MenuDatabase must atomically migrate v2 -> v4 and preserve existing data
     const upgraded = new MenuDatabase(dbPath);
     try {
-      expect(upgraded.getSchemaVersion()).toBe(3);
+      expect(upgraded.getSchemaVersion()).toBe(4);
       const preserved = upgraded.getWeek('2026-12-14');
       expect(preserved?.revision).toBe(2);
       expect(preserved?.payload.days).toHaveLength(2);
 
-      // v3 tables (ai_parse_quotas, menu_drafts, push_logs) are immediately operational
+      // v3/v4 tables (ai_parse_quotas, menu_drafts, push_logs) are immediately operational
       expect(upgraded.incrementAiParseCount('2026-12-14', '2026-12-14T08:00:00.000Z')).toBe(1);
       expect(upgraded.listDraftRows()).toEqual([]);
       expect(
@@ -976,8 +976,94 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
         }),
       ).toBe(true);
       expect(upgraded.hasScheduledPushBeenSent('2026-12-14', 'bark', 'daily_preview')).toBe(true);
+      expect(
+        upgraded.recordPushDelivery({
+          targetDate: '2026-12-14',
+          channel: 'bark',
+          triggerType: 'morning_today',
+          status: 'sent',
+          detail: 'ok',
+          sentAt: '2026-12-14T01:00:00.000Z',
+        }),
+      ).toBe(true);
+      expect(upgraded.hasScheduledPushBeenSent('2026-12-14', 'bark', 'morning_today')).toBe(true);
     } finally {
       upgraded.close();
+    }
+  });
+
+  it('auto-infers weekStart from headerDateText and re-anchors days when weekStart form field is omitted', async () => {
+    const dir = makeTempDir();
+    // Friday 2026-12-18 11:00 -> getLogicalAdminTargetMonday is 2026-12-21,
+    // but image header says 2026. 12. 14-2026. 12. 18 -> must auto-reanchor to 2026-12-14!
+    const nowMs = Date.parse('2026-12-18T11:00:00+08:00');
+    const fakeParser: VisionParserPort = {
+      isConfigured: () => true,
+      parseMenuImage: async ({ targetWeekStart }) => {
+        expect(targetWeekStart).toBe('2026-12-21');
+        return {
+          week: makeParsedWeek('2026-12-21', '2026. 12. 14-2026. 12. 18'),
+          modelUsed: 'deepseek-flash',
+          retried: false,
+          usedFallback: false,
+        };
+      },
+    };
+
+    const { app, close } = createApp({
+      dbPath: path.join(dir, 'infer.db'),
+      uploadsDir: path.join(dir, 'uploads'),
+      draftsDir: path.join(dir, 'drafts'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => nowMs,
+      visionParser: fakeParser,
+      homeAdviceGenerator: {
+        isConfigured: () => false,
+        populateWeekAdvice: async ({ week }) => ({
+          week,
+          modelUsed: 'none',
+          retried: false,
+          usedFallback: false,
+        }),
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      },
+    });
+
+    try {
+      const loginRes = await app.request('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'super-secret-admin-pass' }),
+      });
+      const cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([Buffer.from(FAKE_JPEG_BYTES)], { type: 'image/jpeg' }),
+        'menu.jpg',
+      );
+      // Intentionally omit weekStart!
+
+      const parseRes = await app.request('/api/admin/drafts/parse', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        body: form,
+      });
+      expect(parseRes.status).toBe(201);
+      const body = (await parseRes.json()) as {
+        draft: { targetWeekStart: string; week: MenuWeek };
+      };
+      expect(body.draft.targetWeekStart).toBe('2026-12-14');
+      expect(body.draft.week.weekStart).toBe('2026-12-14');
+      expect(body.draft.week.days[0]?.date).toBe('2026-12-14');
+    } finally {
+      close();
     }
   });
 });

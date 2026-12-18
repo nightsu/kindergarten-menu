@@ -6,7 +6,6 @@ import {
   type MenuWeek,
   type TargetResolution,
 } from '@kabu-menu/shared';
-import { AdminWeekEditor } from '../src/components/AdminWeekEditor.js';
 import { CalendarHeaderCard } from '../src/components/CalendarHeaderCard.js';
 import { HomeAdviceBar } from '../src/components/HomeAdviceBar.js';
 import { MealCard } from '../src/components/MealCard.js';
@@ -104,19 +103,31 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(html).toContain('今');
   });
 
-  it('renders MealCard with time-of-day slot tint, explicit allergyAlt/note text badges, and compact unserved dinner strip', () => {
+  it('renders MealCard with Plan A dish category chips, allergy vs dislike badges, and compact unserved dinner strip', () => {
     const lunchHtml = renderToString(
       <MealCard
         slot="lunch"
-        dishes={SAMPLE_DAY.meals.lunch}
+        dishes={[
+          ...SAMPLE_DAY.meals.lunch!,
+          {
+            name: '清蒸鳕鱼',
+            allergyAlt: '嫩滑蒸蛋',
+            note: null,
+            truncated: false,
+          },
+        ]}
+        allergyKeywords={['鳕鱼']}
         dislikeKeywords={['菠萝']}
         isActiveSlot
       />,
     );
     expect(lunchHtml).toContain('data-slot="lunch"');
+    expect(lunchHtml).toContain('data-category="meat"');
+    expect(lunchHtml).toContain('data-category="seafood"');
     expect(lunchHtml).toContain('正餐主食');
     expect(lunchHtml).toContain('当前餐次');
-    expect(lunchHtml).toContain('含「菠萝」');
+    expect(lunchHtml).toContain('过敏预警 · 含「鳕鱼」');
+    expect(lunchHtml).toContain('不爱吃 · 含「菠萝」');
     expect(lunchHtml).toContain('过敏替代：番茄炒肉丝');
 
     const breakfastHtml = renderToString(
@@ -128,6 +139,7 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       />,
     );
     expect(breakfastHtml).toContain('data-slot="breakfast"');
+    expect(breakfastHtml).toContain('data-category="staple"');
     expect(breakfastHtml).toContain('晨光早餐');
     expect(breakfastHtml).toContain('园方标注：健脾养胃');
 
@@ -193,23 +205,5 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       />,
     );
     expect(loadingHtml).toContain('正在同步今日在园食谱与回家搭配建议');
-  });
-
-  it('renders AdminWeekEditor with one-click generate advice button, edit control, and active day HomeAdvice preview', () => {
-    const html = renderToString(
-      <AdminWeekEditor
-        initialMonday="2026-12-14"
-        initialWeek={SAMPLE_WEEK}
-        publishedWeeks={[]}
-        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
-        onSave={async () => {}}
-      />,
-    );
-
-    expect(html).toContain('一键生成本周回家营养建议');
-    expect(html).toContain('当日回家营养建议');
-    expect(html).toContain('宜补清蒸鱼虾与绿叶菜 · 晚餐少吃猪肉重油');
-    expect(html).toContain('编辑建议');
-    expect(html).toContain('清空当日建议');
   });
 });

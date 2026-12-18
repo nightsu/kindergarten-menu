@@ -137,6 +137,15 @@
   border-bottom: none;
 }
 
+.itemAllergy {
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
+  background: color-mix(in oklab, var(--danger) 8%, var(--surface));
+  border: 1px solid color-mix(in oklab, var(--danger) 30%, var(--border));
+  border-bottom-color: color-mix(in oklab, var(--danger) 30%, var(--border));
+}
+
 .itemAlert {
   margin-inline: calc(var(--space-2) * -1);
   padding-inline: var(--space-2);
@@ -154,6 +163,64 @@
   gap: var(--space-2);
 }
 
+.dishLead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.catChip {
+  --cat-tone: var(--text-secondary);
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 0.45rem;
+  background: color-mix(in oklab, var(--cat-tone) 13%, var(--surface));
+  color: var(--cat-tone);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.catStaple {
+  --cat-tone: var(--tone-amber);
+}
+
+.catMeat {
+  --cat-tone: var(--tone-rose);
+}
+
+.catSeafood {
+  --cat-tone: var(--tone-sky);
+}
+
+.catEggSoy {
+  --cat-tone: var(--accent);
+}
+
+.catVeggie {
+  --cat-tone: var(--tone-green);
+}
+
+.catSoup {
+  --cat-tone: var(--tone-teal);
+}
+
+.catFruit {
+  --cat-tone: var(--tone-orchid);
+}
+
+.catDrink {
+  --cat-tone: var(--tone-sky);
+}
+
+.alertPills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .dishName {
   font-size: var(--text-base);
   font-weight: 500;
@@ -163,12 +230,22 @@
 
 .altHint {
   margin: var(--space-1) 0 0;
+  padding-left: calc(1.375rem + var(--space-2));
   font-size: var(--text-sm);
   color: var(--accent-strong);
 }
 
+.altHintDanger {
+  margin: var(--space-1) 0 0;
+  padding-left: calc(1.375rem + var(--space-2));
+  font-size: var(--text-sm);
+  color: var(--danger);
+  font-weight: 500;
+}
+
 .badges {
   margin-top: var(--space-2);
+  padding-left: calc(1.375rem + var(--space-2));
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -139,6 +139,22 @@ export async function saveAdminWeek(
   return AdminWeekPublishResponseSchema.parse(await res.json());
 }
 
+export async function deleteAdminWeek(weekStart: string): Promise<void> {
+  const res = await fetch(
+    `/api/admin/weeks/${encodeURIComponent(weekStart)}`,
+    {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: {
+        'X-Admin-Request': '1',
+      },
+    },
+  );
+  if (!res.ok) {
+    throw await parseError(res, '删除周食谱失败');
+  }
+}
+
 export async function rollbackAdminWeek(
   weekStart: string,
 ): Promise<AdminWeekResponse> {
@@ -190,7 +206,7 @@ export async function fetchAdminDrafts(): Promise<AdminDraftsListResponse> {
 export async function parseMenuImageToDraft(params: {
   blob: Blob;
   filename: string;
-  weekStart: string;
+  weekStart?: string;
 }): Promise<{
   draft: MenuDraftResponse;
   dailyQuota: AdminDraftsListResponse['dailyQuota'];
@@ -198,7 +214,9 @@ export async function parseMenuImageToDraft(params: {
 }> {
   const form = new FormData();
   form.append('file', params.blob, params.filename);
-  form.append('weekStart', params.weekStart);
+  if (params.weekStart) {
+    form.append('weekStart', params.weekStart);
+  }
 
   const res = await fetch('/api/admin/drafts/parse', {
     method: 'POST',

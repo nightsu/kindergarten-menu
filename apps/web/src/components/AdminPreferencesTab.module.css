@@ -1,6 +1,6 @@
 .stack {
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-5);
   min-width: 0;
 }
 
@@ -17,7 +17,7 @@
 .sectionTitle {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 500;
+  font-weight: 600;
   color: var(--foreground);
 }
 
@@ -27,49 +27,34 @@
   color: var(--text-secondary);
 }
 
-.channelGrid {
+.secondaryGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: var(--space-4);
-  align-items: stretch;
+  align-items: start;
 }
 
-.channelCard {
+.scheduleGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: var(--space-3);
+}
+
+.scheduleCard {
   border: 1px solid var(--border);
   border-radius: calc(var(--radius-surface) - var(--space-2));
   background: var(--surface-muted);
   padding: var(--space-4);
   display: grid;
-  gap: var(--space-2);
+  gap: var(--space-3);
   align-content: start;
-  min-width: 0;
 }
 
-.channelHeader {
+.scheduleCardTop {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.channelName {
-  font-size: var(--text-base);
-  font-weight: 500;
-  color: var(--foreground);
-}
-
-.metaList {
-  display: grid;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--foreground);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  gap: var(--space-3);
 }
 
 .group {
@@ -94,13 +79,13 @@
 
 .rowCopy {
   min-width: 0;
-  flex: 1 1 220px;
+  flex: 1 1 200px;
 }
 
 .rowTitle {
   margin: 0;
-  font-size: var(--text-base);
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--foreground);
 }
 
@@ -108,12 +93,6 @@
   margin: var(--space-1) 0 0;
   font-size: var(--text-xs);
   color: var(--text-secondary);
-}
-
-.timeGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--space-4);
 }
 
 .actions {
@@ -126,6 +105,60 @@
 .buttonIcon {
   margin-right: var(--space-1);
   flex-shrink: 0;
+}
+
+.shareBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-muted);
+}
+
+.shareUrl {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-xs);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  flex: 1 1 200px;
+}
+
+.channelGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+}
+
+.channelCard {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-surface) - var(--space-2));
+  background: var(--surface-muted);
+  padding: var(--space-3) var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.channelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.channelName {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
 }
 
 .logList {
