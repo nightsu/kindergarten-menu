@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { getLogicalAdminTargetMonday } from '../src/calendar.js';
 import {
   DishItemSchema,
+  HomeAdviceSchema,
   MenuDaySchema,
   MenuWeekSchema,
   PublicSettingsSchema,
   PushSettingsSchema,
 } from '../src/schema.js';
+import { resolveDayHomeGuide } from '../src/home-guide.js';
 
 function makeValidDay(date: string, weekday: number) {
   return {
@@ -219,5 +221,91 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
       PushSettingsSchema.safeParse({ ...valid, sundayReminderTime: '20:60' })
         .success,
     ).toBe(false);
+  });
+
+  it('validates HomeAdviceSchema and preserves backward compatibility when homeAdvice is absent or null', () => {
+    const validAdvice = HomeAdviceSchema.parse({
+      headline: '  宜补清蒸鱼虾与绿叶菜 · 少吃猪肉重油  ',
+      summary: '今日在园主菜以猪肉和谷物为主，水产蛋白与深色绿叶菜偏少。',
+      shouldEat: [
+        '清蒸鲈鱼或白灼虾（补优质水产蛋白与 DHA）',
+        '蒜蓉西兰花或清炒菠菜（补深色绿叶菜维 C）',
+      ],
+      avoidOrLess: ['今晚尽量少吃油炸或红烧猪肉类主菜，避免重复'],
+    });
+    expect(validAdvice.headline).toBe('宜补清蒸鱼虾与绿叶菜 · 少吃猪肉重油');
+    expect(validAdvice.shouldEat).toHaveLength(2);
+
+    // Rejects empty shouldEat or oversized headline
+    expect(
+      HomeAdviceSchema.safeParse({
+        ...validAdvice,
+        shouldEat: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      HomeAdviceSchema.safeParse({
+        ...validAdvice,
+        headline: '字'.repeat(49),
+      }).success,
+    ).toBe(false);
+
+    // MenuDay without homeAdvice (legacy SQLite payload) stays valid
+    const legacyDay = MenuDaySchema.parse(makeValidDay('2026-12-14', 1));
+    expect(legacyDay.homeAdvice).toBeUndefined();
+
+    // MenuDay with explicit null homeAdvice stays valid
+    const nullAdviceDay = MenuDaySchema.parse({
+      ...makeValidDay('2026-12-14', 1),
+      homeAdvice: null,
+    });
+    expect(nullAdviceDay.homeAdvice).toBeNull();
+
+    // MenuDay with populated HomeAdvice stays valid
+    const enrichedDay = MenuDaySchema.parse({
+      ...makeValidDay('2026-12-14', 1),
+      homeAdvice: validAdvice,
+    });
+    expect(enrichedDay.homeAdvice?.headline).toBe(validAdvice.headline);
+  });
+
+  it('resolves AI HomeAdvice when present and falls back deterministically when absent', () => {
+    const baseDay = MenuDaySchema.parse(makeValidDay('2026-12-14', 1));
+    const fallback = resolveDayHomeGuide(baseDay, ['菠菜', '酸奶']);
+    expect(fallback).not.toBeNull();
+    expect(fallback?.source).toBe('fallback');
+    expect(fallback?.headline).toContain('菠萝咕咾肉');
+    expect(fallback?.servedDishes).toContain('小米南瓜粥');
+    expect(fallback?.servedDishes).toContain('菠萝咕咾肉');
+    // Fallback candidates containing dislike keywords ("菠菜", "酸奶") are filtered out
+    expect(fallback?.shouldEat.join(' ')).not.toContain('菠菜');
+    expect(fallback?.shouldEat.join(' ')).not.toContain('酸奶');
+
+    const withAdvice = MenuDaySchema.parse({
+      ...makeValidDay('2026-12-14', 1),
+      homeAdvice: {
+        headline: '宜补清蒸鱼虾与绿叶菜',
+        summary: '今日在园主食与肉类充足，水产与绿叶菜偏少。',
+        shouldEat: ['清蒸鳕鱼', '清炒时蔬'],
+        avoidOrLess: ['今晚少吃酸甜油炸肉类'],
+      },
+    });
+    const aiGuide = resolveDayHomeGuide(withAdvice);
+    expect(aiGuide?.source).toBe('ai');
+    expect(aiGuide?.headline).toBe('宜补清蒸鱼虾与绿叶菜');
+    expect(aiGuide?.shouldEat).toEqual(['清蒸鳕鱼', '清炒时蔬']);
+
+    const emptyDay = MenuDaySchema.parse({
+      date: '2026-12-14',
+      weekday: 1,
+      meals: {
+        breakfast: null,
+        morning_snack: null,
+        lunch: null,
+        afternoon_snack: null,
+        dinner: null,
+      },
+    });
+    expect(resolveDayHomeGuide(emptyDay)).toBeNull();
   });
 });

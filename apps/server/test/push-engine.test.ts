@@ -685,4 +685,104 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       close();
     }
   });
+
+  it('includes todayDay HomeAdvice in both Bark plain text and escaped WxPusher HTML at 18:00', async () => {
+    const nowMs = Date.parse('2026-12-14T18:00:00+08:00');
+    const sender = new FakePushSender();
+    const { db, pushEngine, close } = createApp({
+      dbPath,
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => nowMs,
+      pushSender: sender,
+      env: {
+        NODE_ENV: 'production',
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        BARK_DEVICE_KEYS: BARK_KEY_1,
+        WXPUSHER_APP_TOKEN: WXPUSHER_TOKEN,
+        WXPUSHER_TOPIC_IDS: '12345',
+      },
+    });
+
+    try {
+      const week = makeWeekWithPineappleOnTuesday();
+      week.days[0]!.homeAdvice = {
+        headline: '宜补清蒸鱼虾与绿叶菜 · 少吃红烧牛肉',
+        summary: '今日在园主食与红肉较丰富，水产蛋白和深色绿叶菜偏少。',
+        shouldEat: ['清蒸鲈鱼或白灼虾', '蒜蓉西兰花 & 菠菜'],
+        avoidOrLess: ['今晚少吃<油炸>或重油红肉'],
+      };
+      db.upsertWeek(week, null, new Date(nowMs).toISOString());
+
+      await pushEngine.runScheduledTick(nowMs);
+      expect(sender.barkCalls).toHaveLength(1);
+      expect(sender.wxCalls).toHaveLength(1);
+
+      const barkBody = sender.barkCalls[0]!.body;
+      expect(barkBody).toContain('🏠 今晚回家饮食建议：宜补清蒸鱼虾与绿叶菜 · 少吃红烧牛肉');
+      expect(barkBody).toContain('🥗 宜补：清蒸鲈鱼或白灼虾；蒜蓉西兰花 & 菠菜');
+      expect(barkBody).toContain('🚫 少吃：今晚少吃<油炸>或重油红肉');
+      expect(barkBody).toContain('📋 今日在园已吃');
+
+      const wxHtml = sender.wxCalls[0]!.content;
+      expect(wxHtml).toContain('今晚回家饮食建议');
+      expect(wxHtml).toContain('宜补清蒸鱼虾与绿叶菜');
+      expect(wxHtml).toContain('蒜蓉西兰花 &amp; 菠菜');
+      expect(wxHtml).toContain('今晚少吃&lt;油炸&gt;或重油红肉');
+    } finally {
+      close();
+    }
+  });
+
+  it('omits stale todayDay HomeAdvice at 18:00 when todayDay has zero served dishes', async () => {
+    const nowMs = Date.parse('2026-12-14T18:00:00+08:00');
+    const sender = new FakePushSender();
+    const { db, pushEngine, close } = createApp({
+      dbPath: path.join(path.dirname(dbPath), 'stale-advice.db'),
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => nowMs,
+      pushSender: sender,
+      env: {
+        NODE_ENV: 'production',
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        BARK_DEVICE_KEYS: BARK_KEY_1,
+        WXPUSHER_APP_TOKEN: WXPUSHER_TOKEN,
+        WXPUSHER_TOPIC_IDS: '12345',
+      },
+    });
+
+    try {
+      const week = makeWeekWithPineappleOnTuesday();
+      week.days[0] = {
+        date: '2026-12-14',
+        weekday: 1,
+        meals: {
+          breakfast: null,
+          morning_snack: null,
+          lunch: null,
+          afternoon_snack: null,
+          dinner: null,
+        },
+        homeAdvice: {
+          headline: '过期脏建议不应推送',
+          summary: '脏数据',
+          shouldEat: ['不应出现'],
+          avoidOrLess: ['不应出现'],
+        },
+      };
+      db.upsertWeek(week, null, new Date(nowMs).toISOString());
+
+      await pushEngine.runScheduledTick(nowMs);
+      expect(sender.barkCalls).toHaveLength(1);
+      expect(sender.barkCalls[0]!.body).not.toContain('过期脏建议不应推送');
+      expect(sender.wxCalls[0]!.content).not.toContain('过期脏建议不应推送');
+    } finally {
+      close();
+    }
+  });
 });

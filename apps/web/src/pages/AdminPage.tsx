@@ -41,6 +41,7 @@ import {
   fetchAdminBootstrap,
   fetchAdminDrafts,
   fetchAdminSession,
+  generateAdminHomeAdvice,
   loginAdmin,
   logoutAdmin,
   parseMenuImageToDraft,
@@ -140,7 +141,7 @@ export default function AdminPage() {
   const [lastTestResult, setLastTestResult] =
     useState<PushDispatchResponse | null>(null);
   const [notice, setNotice] = useState<{
-    tone: 'success' | 'danger';
+    tone: 'success' | 'warning' | 'danger';
     title: string;
     text: string;
   } | null>(null);
@@ -232,11 +233,19 @@ export default function AdminPage() {
       const result = await parseMenuImageToDraft(params);
       const latestDrafts = await fetchAdminDrafts();
       setDraftsData(latestDrafts);
-      setNotice({
-        tone: 'success',
-        title: 'AI 视觉识别完成',
-        text: `已由 ${result.draft.modelUsed} 生成结构化草稿，请在下方核对后发布。`,
-      });
+      if (result.adviceWarning) {
+        setNotice({
+          tone: 'warning',
+          title: 'AI 识图完成（回家建议待补齐）',
+          text: result.adviceWarning,
+        });
+      } else {
+        setNotice({
+          tone: 'success',
+          title: 'AI 视觉识别完成',
+          text: `已由 ${result.draft.modelUsed} 生成结构化草稿与回家营养建议，请在下方核对后发布。`,
+        });
+      }
       return result.draft;
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
@@ -354,6 +363,17 @@ export default function AdminPage() {
         title: '回滚失败',
         text: err instanceof Error ? err.message : '未能恢复上一版本，请重试',
       });
+      throw err;
+    }
+  };
+
+  const handleGenerateAdvice = async (week: MenuWeek) => {
+    try {
+      return await generateAdminHomeAdvice(week);
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+      }
       throw err;
     }
   };
@@ -594,6 +614,7 @@ export default function AdminPage() {
                 onUploadAndParse={handleUploadAndParse}
                 onPublishDraft={handlePublishDraft}
                 onDeleteDraft={handleDeleteDraft}
+                onGenerateAdvice={handleGenerateAdvice}
               />
             </AdminSectionErrorBoundary>
           </TabsContent>
@@ -604,6 +625,7 @@ export default function AdminPage() {
                 key={editorVersion}
                 initialMonday={initialMonday}
                 publishedWeeks={bootstrap.weeks}
+                onGenerateAdvice={handleGenerateAdvice}
                 onSave={handleSaveWeek}
                 onRollback={handleRollbackWeek}
               />

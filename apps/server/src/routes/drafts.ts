@@ -3,6 +3,7 @@ import {
   MEAL_SLOTS,
   MenuWeekSchema,
   addDays,
+  dayHasServedDishes,
   getLogicalAdminTargetMonday,
   isMondayDate,
   isValidCalendarDate,
@@ -11,11 +12,12 @@ import {
   type MenuDay,
   type MenuWeek,
 } from '@kabu-menu/shared';
+import type { HomeAdviceGeneratorPort } from '../ai/home-advice-generator.js';
 import {
   VisionParserError,
   type VisionParserPort,
 } from '../ai/vision-parser.js';
-import type { AdminWeeklyMenuRow } from '../db.js';
+import type { AdminWeeklyMenuRow, MenuDatabase } from '../db.js';
 import {
   DraftStore,
   MAX_IMAGE_UPLOAD_BYTES,
@@ -30,8 +32,10 @@ import {
 import type { PushEngine } from '../push/engine.js';
 
 export interface DraftRoutesDeps {
+  db: MenuDatabase;
   draftStore: DraftStore;
   visionParser: VisionParserPort;
+  homeAdviceGenerator: HomeAdviceGeneratorPort;
   pushEngine: PushEngine;
   clock: () => number;
   toAdminWeekResponse: (row: AdminWeeklyMenuRow) => AdminWeekResponse;
@@ -207,9 +211,32 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
           targetWeekStart,
         });
 
+        let finalWeek: MenuWeek = parsed.week;
+        let adviceWarning: string | undefined;
+
+        const adviceConfigured =
+          !deps.homeAdviceGenerator.isConfigured ||
+          deps.homeAdviceGenerator.isConfigured();
+        if (adviceConfigured) {
+          try {
+            const enriched = await deps.homeAdviceGenerator.populateWeekAdvice({
+              week: parsed.week,
+              dislikeKeywords: deps.db.getPublicSettings().dislikeKeywords,
+            });
+            finalWeek = enriched.week;
+          } catch (adviceErr) {
+            console.warn(
+              '[drafts/parse] HomeAdvice step-2 degraded gracefully:',
+              adviceErr instanceof Error ? adviceErr.message : adviceErr,
+            );
+            adviceWarning =
+              '食谱文字已识别完成，但回家营养建议暂未生成，可在下方审校区点击「一键生成本周回家营养建议」补齐。';
+          }
+        }
+
         const draft = deps.draftStore.createDraft({
           targetWeekStart,
-          week: parsed.week,
+          week: finalWeek,
           imageBytes,
           imageExt: detected.ext,
           modelUsed: parsed.modelUsed,
@@ -220,6 +247,7 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
           {
             draft: deps.draftStore.toResponse(draft),
             dailyQuota: deps.draftStore.getDailyQuota(nowMs),
+            ...(adviceWarning ? { adviceWarning } : {}),
           },
           201,
         );
@@ -303,7 +331,14 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
         );
       }
 
-      const saved = deps.draftStore.publishDraft(id, parsed.data, deps.clock());
+      const normalizedWeek: MenuWeek = {
+        ...parsed.data,
+        days: parsed.data.days.map((day) =>
+          dayHasServedDishes(day) ? day : { ...day, homeAdvice: null },
+        ),
+      };
+
+      const saved = deps.draftStore.publishDraft(id, normalizedWeek, deps.clock());
       if (!saved) {
         return c.json({ error: '草稿不存在或已过期' }, 404);
       }

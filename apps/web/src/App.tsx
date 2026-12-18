@@ -1,12 +1,5 @@
 import {
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
   Image as ImageIcon,
-  Moon,
-  RotateCcw,
-  Sun,
   UtensilsCrossed,
 } from 'lucide-react';
 import {
@@ -27,25 +20,27 @@ import {
   MEAL_SLOTS,
   addDays,
   getMondayOfWeek,
+  resolveDayHomeGuide,
   resolveTargetView,
   type ComplianceConfig,
+  type MenuDay,
   type PublicBootstrapResponse,
   type PublicWeekResponse,
-  type TargetResolution,
 } from '@kabu-menu/shared';
 import styles from './App.module.css';
+import { CalendarHeaderCard } from './components/CalendarHeaderCard.js';
 import { ComplianceFooter } from './components/ComplianceFooter.js';
-import { DayTabs } from './components/DayTabs.js';
 import { FamilyPassGate } from './components/FamilyPassGate.js';
+import {
+  HomeAdviceBar,
+  type HomeAdviceTarget,
+} from './components/HomeAdviceBar.js';
 import { ImageLightbox } from './components/ImageLightbox.js';
 import { MealCard } from './components/MealCard.js';
 import { PixelRobotMark } from './components/PixelRobotMark.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
 import { useAppTheme } from './lib/theme.js';
 import {
-  formatShortMonthDay,
-  formatWeekRange,
-  formatWeekdayCn,
   readUrlSelection,
   syncUrlSelection,
 } from './lib/url.js';
@@ -54,19 +49,6 @@ const LazyAdminPage = lazy(() => import('./pages/AdminPage.js'));
 
 function isAdminRoute(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/');
-}
-
-function formatReturnButtonLabel(resolution: TargetResolution): string {
-  if (resolution.reason === 'after_school_tomorrow') {
-    return '返回明日预告';
-  }
-  if (resolution.reason === 'weekend_next_monday') {
-    return '返回下周一预告';
-  }
-  if (resolution.reason === 'today') {
-    return '回到今日食谱';
-  }
-  return '回到默认日期';
 }
 
 function PublicMenuView() {
@@ -92,6 +74,9 @@ function PublicMenuView() {
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [weekError, setWeekError] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [adviceDialogOpen, setAdviceDialogOpen] = useState(false);
+  const [todayWeekPreloading, setTodayWeekPreloading] = useState(false);
+  const [todayWeekPreloadFailed, setTodayWeekPreloadFailed] = useState(false);
   const isManualRef = useRef(false);
   const lastBootstrapAtRef = useRef(0);
 
@@ -237,10 +222,12 @@ function PublicMenuView() {
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
+        setTodayWeekPreloadFailed(false);
         void refreshBootstrapSilently();
       }
     };
     const onPageShow = () => {
+      setTodayWeekPreloadFailed(false);
       void refreshBootstrapSilently();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -296,6 +283,47 @@ function PublicMenuView() {
     weeksCache,
   ]);
 
+  // Preload today's week silently when after 16:00 target switched to next week (e.g. Friday after 16:00 -> next Monday)
+  useEffect(() => {
+    if (!resolution?.todayPublished) {
+      setTodayWeekPreloading(false);
+      return;
+    }
+    const todayMonday = getMondayOfWeek(resolution.todayDate);
+    if (weeksCache[todayMonday]) {
+      setTodayWeekPreloading(false);
+      return;
+    }
+    if (todayWeekPreloadFailed) {
+      return;
+    }
+    let cancelled = false;
+    setTodayWeekPreloading(true);
+    void fetchPublicWeek(todayMonday)
+      .then((res) => {
+        if (!cancelled) {
+          setWeeksCache((prev) =>
+            prev[todayMonday] ? prev : { ...prev, [todayMonday]: res },
+          );
+          setTodayWeekPreloading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTodayWeekPreloading(false);
+          setTodayWeekPreloadFailed(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    resolution?.todayPublished,
+    resolution?.todayDate,
+    weeksCache,
+    todayWeekPreloadFailed,
+  ]);
+
   const currentWeekRes = selectedWeekStart
     ? (weeksCache[selectedWeekStart] ?? null)
     : null;
@@ -313,6 +341,20 @@ function PublicMenuView() {
     }
     return days[0] ?? null;
   }, [currentWeekRes, selectedDate]);
+
+  const todayMenuDay: MenuDay | null = useMemo(() => {
+    if (!resolution?.todayPublished) {
+      return null;
+    }
+    const todayMonday = getMondayOfWeek(resolution.todayDate);
+    const todayWeek = weeksCache[todayMonday];
+    if (!todayWeek) {
+      return null;
+    }
+    return (
+      todayWeek.week.days.find((d) => d.date === resolution.todayDate) ?? null
+    );
+  }, [resolution?.todayPublished, resolution?.todayDate, weeksCache]);
 
   const currentWeekIndex = useMemo(() => {
     if (!bootstrap || !selectedWeekStart) {
@@ -425,33 +467,57 @@ function PublicMenuView() {
     selectedDate === resolution.targetDate &&
     selectedWeekStart === resolution.targetWeekStart;
 
-  const BannerIcon = isPeekingToday
-    ? Eye
-    : resolution.reason === 'after_school_tomorrow'
-      ? Moon
-      : resolution.reason === 'today'
-        ? Sun
-        : CalendarDays;
-
-  const bannerMessage = (() => {
-    if (isPeekingToday) {
-      return '正在回看今日在园食谱';
-    }
-    if (!isViewingDefaultTarget && currentDay) {
-      return `正在查看 ${formatShortMonthDay(currentDay.date)} ${formatWeekdayCn(currentDay.weekday)}食谱`;
-    }
-    return resolution.bannerText.replace(/\s*·\s*/g, '，');
-  })();
-
   const prevWeek =
     currentWeekIndex > 0
-      ? bootstrap.availableWeeks[currentWeekIndex - 1]
+      ? (bootstrap.availableWeeks[currentWeekIndex - 1] ?? null)
       : null;
   const nextWeek =
     currentWeekIndex >= 0 &&
     currentWeekIndex < bootstrap.availableWeeks.length - 1
-      ? bootstrap.availableWeeks[currentWeekIndex + 1]
+      ? (bootstrap.availableWeeks[currentWeekIndex + 1] ?? null)
       : null;
+
+  const awaitingTonightPreload =
+    isViewingDefaultTarget &&
+    resolution.reason !== 'today' &&
+    resolution.todayPublished &&
+    !todayMenuDay &&
+    todayWeekPreloading;
+
+  const homeAdviceTarget: HomeAdviceTarget | null = (() => {
+    if (awaitingTonightPreload) {
+      return null;
+    }
+    const dislikeKeywords = bootstrap.settings.dislikeKeywords;
+    if (
+      isViewingDefaultTarget &&
+      resolution.reason !== 'today' &&
+      todayMenuDay
+    ) {
+      const todayGuide = resolveDayHomeGuide(todayMenuDay, dislikeKeywords);
+      if (todayGuide) {
+        return {
+          date: todayMenuDay.date,
+          weekday: todayMenuDay.weekday,
+          isTonightMode: true,
+          guide: todayGuide,
+        };
+      }
+    }
+    if (currentDay) {
+      const dayGuide = resolveDayHomeGuide(currentDay, dislikeKeywords);
+      if (dayGuide) {
+        return {
+          date: currentDay.date,
+          weekday: currentDay.weekday,
+          isTonightMode:
+            isPeekingToday || currentDay.date === resolution.todayDate,
+          guide: dayGuide,
+        };
+      }
+    }
+    return null;
+  })();
 
   return (
     <div className={styles.page}>
@@ -497,44 +563,6 @@ function PublicMenuView() {
         </div>
       </header>
 
-      <section aria-label="当前展示状态" className={styles.statusBar}>
-        <div className={styles.statusTitle}>
-          <BannerIcon
-            size={18}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            className={styles.statusIcon}
-          />
-          <span className={styles.statusText}>{bannerMessage}</span>
-        </div>
-
-        <div className={styles.statusActions}>
-          {!isViewingDefaultTarget && resolution.targetDate ? (
-            <Button
-              variant={isPeekingToday ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => void handleReturnToTarget()}
-            >
-              <RotateCcw
-                size={14}
-                strokeWidth={1.75}
-                aria-hidden="true"
-                className={styles.buttonIcon}
-              />
-              {formatReturnButtonLabel(resolution)}
-            </Button>
-          ) : resolution.canPeekToday && !isPeekingToday ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void handlePeekToday()}
-            >
-              查看今天吃了啥
-            </Button>
-          ) : null}
-        </div>
-      </section>
-
       {weekError ? (
         <Alert tone="danger" title="切换周食谱失败">
           {weekError}
@@ -556,59 +584,32 @@ function PublicMenuView() {
         </main>
       ) : (
         <main className={styles.main}>
-          <div className={styles.weekBar}>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!prevWeek || weekLoading}
-              onClick={() =>
-                prevWeek && void handleSelectWeek(prevWeek.weekStart)
-              }
-            >
-              <ChevronLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-              上一周
-            </Button>
-            <span className={styles.weekRange}>
-              {formatWeekRange(
-                currentWeekRes.week.weekStart,
-                currentWeekRes.week.weekEnd,
-              )}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!nextWeek || weekLoading}
-              onClick={() =>
-                nextWeek && void handleSelectWeek(nextWeek.weekStart)
-              }
-            >
-              下一周
-              <ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" />
-            </Button>
-          </div>
-
-          <DayTabs
-            days={currentWeekRes.week.days}
+          <CalendarHeaderCard
+            resolution={resolution}
+            week={currentWeekRes.week}
+            currentDay={currentDay}
             selectedDate={currentDay?.date ?? ''}
-            todayDate={resolution.todayDate}
             tomorrowDate={tomorrowDate}
-            onSelect={handleSelectDay}
+            isViewingDefaultTarget={isViewingDefaultTarget}
+            isPeekingToday={isPeekingToday}
+            prevWeek={prevWeek}
+            nextWeek={nextWeek}
+            weekLoading={weekLoading}
+            onSelectWeek={(ws) => void handleSelectWeek(ws)}
+            onSelectDay={handleSelectDay}
+            onPeekToday={() => void handlePeekToday()}
+            onReturnToTarget={() => void handleReturnToTarget()}
+          />
+
+          <HomeAdviceBar
+            target={homeAdviceTarget}
+            loading={awaitingTonightPreload}
+            open={adviceDialogOpen}
+            onOpenChange={setAdviceDialogOpen}
           />
 
           {currentDay ? (
             <div className={styles.meals}>
-              <div className={styles.dayHeader}>
-                <span className={styles.dayTitle}>
-                  {formatShortMonthDay(currentDay.date)}{' '}
-                  {formatWeekdayCn(currentDay.weekday)}
-                </span>
-                {currentWeekRes.week.headerDateText ? (
-                  <span className={styles.headerDate}>
-                    {currentWeekRes.week.headerDateText}
-                  </span>
-                ) : null}
-              </div>
-
               {MEAL_SLOTS.map((slot) => (
                 <MealCard
                   key={slot}

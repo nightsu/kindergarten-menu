@@ -5,6 +5,7 @@ import {
   AdminWeekPublishResponseSchema,
   AdminWeekResponseSchema,
   MenuDraftResponseSchema,
+  MenuWeekSchema,
   PublicSettingsSchema,
   PushDispatchResponseSchema,
   PushSettingsSchema,
@@ -193,6 +194,7 @@ export async function parseMenuImageToDraft(params: {
 }): Promise<{
   draft: MenuDraftResponse;
   dailyQuota: AdminDraftsListResponse['dailyQuota'];
+  adviceWarning?: string;
 }> {
   const form = new FormData();
   form.append('file', params.blob, params.filename);
@@ -212,10 +214,16 @@ export async function parseMenuImageToDraft(params: {
   const raw = (await res.json()) as {
     draft: unknown;
     dailyQuota: AdminDraftsListResponse['dailyQuota'];
+    adviceWarning?: unknown;
   };
+  const adviceWarning =
+    typeof raw.adviceWarning === 'string' && raw.adviceWarning.trim().length > 0
+      ? raw.adviceWarning.trim()
+      : undefined;
   return {
     draft: MenuDraftResponseSchema.parse(raw.draft),
     dailyQuota: raw.dailyQuota,
+    ...(adviceWarning ? { adviceWarning } : {}),
   };
 }
 
@@ -289,4 +297,30 @@ export async function publishAdminDraft(
     throw await parseError(res, '发布草稿失败');
   }
   return AdminWeekPublishResponseSchema.parse(await res.json());
+}
+
+export async function generateAdminHomeAdvice(week: MenuWeek): Promise<{
+  week: MenuWeek;
+  modelUsed: string;
+}> {
+  const res = await fetch('/api/admin/advice/generate', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Request': '1',
+    },
+    body: JSON.stringify({ week }),
+  });
+  if (!res.ok) {
+    throw await parseError(res, '生成本周回家营养建议失败');
+  }
+  const raw = (await res.json()) as {
+    week: unknown;
+    modelUsed?: string;
+  };
+  return {
+    week: MenuWeekSchema.parse(raw.week),
+    modelUsed: raw.modelUsed ?? 'ai',
+  };
 }

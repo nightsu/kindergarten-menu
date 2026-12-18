@@ -1,6 +1,7 @@
-import { ClipboardPaste, History, Plus, Trash2 } from 'lucide-react';
+import { ClipboardPaste, History, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ActionButton } from '@/components/arc/action-button/action-button';
+import { Alert } from '@/components/arc/alert/alert';
 import { Badge } from '@/components/arc/badge/badge';
 import { Button } from '@/components/arc/button/button';
 import { Checkbox } from '@/components/arc/checkbox/checkbox';
@@ -18,10 +19,12 @@ import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
   addDays,
+  dayHasServedDishes,
   getIsoWeekday,
   getMondayOfWeek,
   type AdminWeekResponse,
   type DishItem,
+  type HomeAdvice,
   type MealSlot,
   type MealsRecord,
   type MenuDay,
@@ -41,6 +44,9 @@ interface WeekEditorProps {
   submitLabel?: string;
   hideWeekSwitcher?: boolean;
   onDraftChange?: (week: MenuWeek) => void;
+  onGenerateAdvice?: (
+    week: MenuWeek,
+  ) => Promise<{ week: MenuWeek; modelUsed: string }>;
   onSave: (
     week: MenuWeek,
     options: { pushImmediately: boolean },
@@ -142,6 +148,14 @@ function cloneWeek(week: MenuWeek): MenuWeek {
       return {
         ...day,
         meals: nextMeals,
+        homeAdvice: day.homeAdvice
+          ? {
+              headline: day.homeAdvice.headline,
+              summary: day.homeAdvice.summary,
+              shouldEat: [...day.homeAdvice.shouldEat],
+              avoidOrLess: [...day.homeAdvice.avoidOrLess],
+            }
+          : day.homeAdvice,
       };
     }),
   };
@@ -154,6 +168,7 @@ export function AdminWeekEditor({
   submitLabel,
   hideWeekSwitcher = false,
   onDraftChange,
+  onGenerateAdvice,
   onSave,
   onRollback,
 }: WeekEditorProps) {
@@ -182,6 +197,14 @@ export function AdminWeekEditor({
   const [quickPasteSlot, setQuickPasteSlot] = useState<MealSlot | null>(null);
   const [quickPasteText, setQuickPasteText] = useState('');
   const [pushImmediately, setPushImmediately] = useState(false);
+  const [generatingAdvice, setGeneratingAdvice] = useState(false);
+  const [editingAdvice, setEditingAdvice] = useState(false);
+  const [staleAdviceDates, setStaleAdviceDates] = useState<string[]>([]);
+  const adviceReqIdRef = useRef(0);
+  const [adviceStatus, setAdviceStatus] = useState<{
+    tone: 'success' | 'danger';
+    text: string;
+  } | null>(null);
 
   const currentPublished = findExisting(draft.weekStart);
 
@@ -191,6 +214,7 @@ export function AdminWeekEditor({
     }
     const monday = getMondayOfWeek(rawDate);
     if (hideWeekSwitcher) {
+      // Reanchoring Monday in draft-review mode keeps parsed dishes and homeAdvice aligned by weekday
       const reanchoredDays = draft.days.map((day) => {
         const nextDate = addDays(monday, day.weekday - 1);
         return {
@@ -252,14 +276,30 @@ export function AdminWeekEditor({
     if (!activeDay) {
       return;
     }
+    const targetDate = activeDay.date;
+    let shouldMarkStale = false;
     setDraft((prev) => ({
       ...prev,
-      days: prev.days.map((day) =>
-        day.date === activeDay.date
-          ? { ...day, meals: updater(day.meals) }
-          : day,
-      ),
+      days: prev.days.map((day) => {
+        if (day.date !== targetDate) {
+          return day;
+        }
+        const nextMeals = updater(day.meals);
+        const nextDayCandidate: MenuDay = { ...day, meals: nextMeals };
+        if (!dayHasServedDishes(nextDayCandidate)) {
+          return { ...nextDayCandidate, homeAdvice: null };
+        }
+        if (day.homeAdvice) {
+          shouldMarkStale = true;
+        }
+        return nextDayCandidate;
+      }),
     }));
+    if (shouldMarkStale) {
+      setStaleAdviceDates((prev) =>
+        prev.includes(targetDate) ? prev : [...prev, targetDate],
+      );
+    }
   };
 
   const setMealServed = (slot: MealSlot, served: boolean) => {
@@ -334,23 +374,157 @@ export function AdminWeekEditor({
     setQuickPasteText('');
   };
 
-  const performSave = async () => {
-    const cleaned: MenuWeek = {
-      ...draft,
-      headerDateText: draft.headerDateText?.trim() || null,
-      schoolName: draft.schoolName?.trim() || null,
-      weekEnd: draft.days[draft.days.length - 1]?.date ?? draft.weekStart,
-      days: draft.days.map((day) => {
-        const cleanedMeals = {} as MealsRecord;
-        for (const slot of MEAL_SLOTS) {
-          cleanedMeals[slot] = cleanSlot(day.meals[slot]);
+  const cleanHomeAdvice = (
+    advice: HomeAdvice | null | undefined,
+  ): HomeAdvice | null => {
+    if (!advice) {
+      return null;
+    }
+    const headline = advice.headline.trim().slice(0, 48);
+    const summary = advice.summary.trim().slice(0, 160);
+    const shouldEat = advice.shouldEat
+      .map((s) => s.trim().slice(0, 80))
+      .filter((s) => s.length > 0)
+      .slice(0, 4);
+    const avoidOrLess = advice.avoidOrLess
+      .map((s) => s.trim().slice(0, 80))
+      .filter((s) => s.length > 0)
+      .slice(0, 4);
+    if (
+      !headline ||
+      !summary ||
+      shouldEat.length === 0 ||
+      avoidOrLess.length === 0
+    ) {
+      return null;
+    }
+    return { headline, summary, shouldEat, avoidOrLess };
+  };
+
+  const buildCleanedWeek = (source: MenuWeek): MenuWeek => ({
+    ...source,
+    headerDateText: source.headerDateText?.trim() || null,
+    schoolName: source.schoolName?.trim() || null,
+    weekEnd: source.days[source.days.length - 1]?.date ?? source.weekStart,
+    days: source.days.map((day) => {
+      const cleanedMeals = {} as MealsRecord;
+      for (const slot of MEAL_SLOTS) {
+        cleanedMeals[slot] = cleanSlot(day.meals[slot]);
+      }
+      const nextDay: MenuDay = {
+        ...day,
+        meals: cleanedMeals,
+      };
+      return {
+        ...nextDay,
+        homeAdvice: dayHasServedDishes(nextDay)
+          ? cleanHomeAdvice(day.homeAdvice)
+          : null,
+      };
+    }),
+  });
+
+  const handleGenerateAdvice = async () => {
+    if (!onGenerateAdvice) {
+      return;
+    }
+    const reqId = adviceReqIdRef.current + 1;
+    adviceReqIdRef.current = reqId;
+    const requestedWeekStart = draft.weekStart;
+    setGeneratingAdvice(true);
+    setAdviceStatus(null);
+    try {
+      const cleaned = buildCleanedWeek(draft);
+      const result = await onGenerateAdvice(cleaned);
+      if (adviceReqIdRef.current !== reqId) {
+        return;
+      }
+      const adviceByDate = new Map(
+        result.week.days.map((d) => [d.date, d.homeAdvice ?? null]),
+      );
+      setDraft((prev) => {
+        if (prev.weekStart !== requestedWeekStart) {
+          return prev;
         }
         return {
-          ...day,
-          meals: cleanedMeals,
+          ...prev,
+          days: prev.days.map((day) => {
+            const generated = adviceByDate.get(day.date);
+            if (generated === undefined) {
+              return day;
+            }
+            return {
+              ...day,
+              homeAdvice: dayHasServedDishes(day)
+                ? generated
+                  ? {
+                      headline: generated.headline,
+                      summary: generated.summary,
+                      shouldEat: [...generated.shouldEat],
+                      avoidOrLess: [...generated.avoidOrLess],
+                    }
+                  : null
+                : null,
+            };
+          }),
         };
-      }),
-    };
+      });
+      setStaleAdviceDates([]);
+      setAdviceStatus({
+        tone: 'success',
+        text: `已由 ${result.modelUsed} 生成本周每日回家营养建议，确认后请点击下方「保存并发布」生效。`,
+      });
+    } catch (err) {
+      if (adviceReqIdRef.current !== reqId) {
+        return;
+      }
+      setAdviceStatus({
+        tone: 'danger',
+        text:
+          err instanceof Error
+            ? err.message
+            : '生成回家营养建议失败，请稍后重试',
+      });
+    } finally {
+      if (adviceReqIdRef.current === reqId) {
+        setGeneratingAdvice(false);
+      }
+    }
+  };
+
+  const updateActiveDayAdvice = (patch: Partial<HomeAdvice>) => {
+    if (!activeDay?.homeAdvice) {
+      return;
+    }
+    const targetDate = activeDay.date;
+    setDraft((prev) => ({
+      ...prev,
+      days: prev.days.map((day) =>
+        day.date === targetDate && day.homeAdvice
+          ? { ...day, homeAdvice: { ...day.homeAdvice, ...patch } }
+          : day,
+      ),
+    }));
+    setStaleAdviceDates((prev) => prev.filter((d) => d !== targetDate));
+  };
+
+  const clearActiveDayAdvice = () => {
+    if (!activeDay) {
+      return;
+    }
+    const targetDate = activeDay.date;
+    setDraft((prev) => ({
+      ...prev,
+      days: prev.days.map((day) =>
+        day.date === targetDate ? { ...day, homeAdvice: null } : day,
+      ),
+    }));
+    setStaleAdviceDates((prev) => prev.filter((d) => d !== targetDate));
+    setEditingAdvice(false);
+  };
+
+  const performSave = async () => {
+    const cleaned = buildCleanedWeek(draft);
     await onSave(cleaned, { pushImmediately });
     setPushImmediately(false);
   };
@@ -389,6 +563,24 @@ export function AdminWeekEditor({
                 : '新建周食谱'}
             </Badge>
 
+            {onGenerateAdvice ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={generatingAdvice}
+                onClick={() => void handleGenerateAdvice()}
+              >
+                <Sparkles
+                  size={14}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className={styles.buttonIcon}
+                />
+                ✨ 一键生成本周回家营养建议
+              </Button>
+            ) : null}
+
             {!hideWeekSwitcher &&
             onRollback &&
             currentPublished?.hasPreviousRevision ? (
@@ -406,6 +598,20 @@ export function AdminWeekEditor({
             ) : null}
           </div>
         </div>
+
+        {adviceStatus ? (
+          <Alert
+            tone={adviceStatus.tone}
+            title={
+              adviceStatus.tone === 'success'
+                ? '回家营养建议已生成'
+                : '回家营养建议生成失败'
+            }
+            onDismiss={() => setAdviceStatus(null)}
+          >
+            {adviceStatus.text}
+          </Alert>
+        ) : null}
 
         {!hideWeekSwitcher && publishedWeeks.length > 0 ? (
           <div className={styles.weekList}>
@@ -494,6 +700,115 @@ export function AdminWeekEditor({
 
         {activeDay ? (
           <div className={styles.slotsStack}>
+            {activeDay.homeAdvice ? (
+              <div className={styles.advicePreviewBox}>
+                <div className={styles.advicePreviewHeader}>
+                  <div className={styles.adviceHeaderLeft}>
+                    <span className={styles.advicePreviewTitle}>
+                      🏠 当日回家营养建议：{activeDay.homeAdvice.headline}
+                    </span>
+                    {staleAdviceDates.includes(activeDay.date) ? (
+                      <Badge size="sm" tone="warning" pill>
+                        菜品已改动，建议重算或核对
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className={styles.adviceHeaderActions}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setEditingAdvice((v) => !v)}
+                    >
+                      <Pencil
+                        size={13}
+                        strokeWidth={1.75}
+                        aria-hidden="true"
+                        className={styles.buttonIcon}
+                      />
+                      {editingAdvice ? '收起微调' : '编辑建议'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={clearActiveDayAdvice}
+                    >
+                      清空当日建议
+                    </Button>
+                  </div>
+                </div>
+
+                {editingAdvice ? (
+                  <div className={styles.adviceEditFields}>
+                    <Input
+                      label="一句话摘要 (胶囊入口展示，最多 48 字)"
+                      maxLength={48}
+                      value={activeDay.homeAdvice.headline}
+                      onChange={(e) =>
+                        updateActiveDayAdvice({ headline: e.target.value })
+                      }
+                    />
+                    <Textarea
+                      label="在园营养速览 (最多 160 字)"
+                      rows={2}
+                      maxLength={160}
+                      value={activeDay.homeAdvice.summary}
+                      onChange={(e) =>
+                        updateActiveDayAdvice({ summary: e.target.value })
+                      }
+                    />
+                    <div className={styles.advicePreviewCols}>
+                      <Textarea
+                        label="🥗 回家建议补充 (每行一条，最多 4 条)"
+                        rows={3}
+                        value={activeDay.homeAdvice.shouldEat.join('\n')}
+                        onChange={(e) =>
+                          updateActiveDayAdvice({
+                            shouldEat: e.target.value.split(/\r?\n/),
+                          })
+                        }
+                      />
+                      <Textarea
+                        label="🚫 今晚尽量少吃 (每行一条，最多 4 条)"
+                        rows={3}
+                        value={activeDay.homeAdvice.avoidOrLess.join('\n')}
+                        onChange={(e) =>
+                          updateActiveDayAdvice({
+                            avoidOrLess: e.target.value.split(/\r?\n/),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className={styles.advicePreviewSummary}>
+                      {activeDay.homeAdvice.summary}
+                    </p>
+                    <div className={styles.advicePreviewCols}>
+                      <div>
+                        <p className={styles.advicePreviewSubhead}>🥗 建议补充</p>
+                        <ul className={styles.advicePreviewList}>
+                          {activeDay.homeAdvice.shouldEat.map((item, idx) => (
+                            <li key={`adm-eat-${idx}`}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div>
+                        <p className={styles.advicePreviewSubhead}>🚫 尽量少吃</p>
+                        <ul className={styles.advicePreviewList}>
+                          {activeDay.homeAdvice.avoidOrLess.map((item, idx) => (
+                            <li key={`adm-avoid-${idx}`}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
+
             {MEAL_SLOTS.map((slot) => {
               const dishes = activeDay.meals[slot];
               const isServed = dishes !== null;

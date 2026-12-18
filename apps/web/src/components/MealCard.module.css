@@ -1,14 +1,81 @@
 .card {
-  border: 1px solid var(--border);
+  --slot-tone: var(--accent);
+  border: 1px solid color-mix(in oklab, var(--slot-tone) 18%, var(--border));
   border-radius: var(--radius-surface);
   background: var(--surface);
-  padding: var(--space-4);
+  box-shadow: var(--shadow-resting);
+  overflow: hidden;
   min-width: 0;
-  transition: border-color var(--duration-fast) var(--ease-standard);
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.slotBreakfast {
+  --slot-tone: var(--tone-amber);
+}
+
+.slotMorningSnack {
+  --slot-tone: var(--tone-green);
+}
+
+.slotLunch {
+  --slot-tone: var(--accent);
+}
+
+.slotAfternoonSnack {
+  --slot-tone: var(--tone-rose);
+}
+
+.slotDinner {
+  --slot-tone: var(--tone-sky);
 }
 
 .cardActive {
-  border-color: var(--accent);
+  border-color: color-mix(in oklab, var(--slot-tone) 56%, var(--border));
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--slot-tone) 14%, transparent),
+    var(--shadow-raised);
+}
+
+.cardUnserved {
+  border-color: var(--border-subtle);
+  background: color-mix(in oklab, var(--surface-muted) 45%, var(--surface));
+  box-shadow: none;
+}
+
+.unservedRow {
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.unservedHeading {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.iconChipMuted {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--slot-tone) 10%, var(--surface));
+  color: color-mix(in oklab, var(--slot-tone) 70%, var(--text-muted));
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.unservedText {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
 .header {
@@ -16,57 +83,67 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding-bottom: var(--space-3);
-  margin-bottom: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-3) var(--space-4);
+  background: color-mix(in oklab, var(--slot-tone) 9%, var(--surface));
+  border-bottom: 1px solid color-mix(in oklab, var(--slot-tone) 15%, var(--border-subtle));
+}
+
+.headingWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.iconChip {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--slot-tone) 17%, var(--surface));
+  color: var(--slot-tone);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
 }
 
 .heading {
   margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-lg);
-  font-weight: 500;
+  font-size: var(--text-base);
+  font-weight: 600;
   color: var(--foreground);
   letter-spacing: var(--tracking-body);
 }
 
-.slotIcon {
-  color: var(--text-secondary);
-  flex-shrink: 0;
-}
-
-.slotIconActive {
-  color: var(--accent-strong);
-}
-
-.emptyText {
-  margin: 0;
-  padding-block: var(--space-1);
-  font-size: var(--text-base);
-  color: var(--text-muted);
+.periodHint {
+  font-size: var(--text-xs);
+  color: color-mix(in oklab, var(--slot-tone) 78%, var(--text-secondary));
+  white-space: nowrap;
 }
 
 .list {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: var(--space-1) var(--space-4) var(--space-2);
   display: grid;
-  gap: var(--space-2);
 }
 
 .item {
-  border-radius: calc(var(--radius-surface) - var(--space-4));
-  padding: var(--space-3);
-  background: var(--surface-muted);
-  border: 1px solid transparent;
+  padding-block: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
   min-width: 0;
 }
 
+.item:last-child {
+  border-bottom: none;
+}
+
 .itemAlert {
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-control);
   background: color-mix(in oklab, var(--warning) 8%, var(--surface));
-  border-color: color-mix(in oklab, var(--warning) 28%, var(--border));
+  border: 1px solid color-mix(in oklab, var(--warning) 28%, var(--border));
+  border-bottom-color: color-mix(in oklab, var(--warning) 28%, var(--border));
 }
 
 .dishRow {
@@ -78,7 +155,7 @@
 }
 
 .dishName {
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--foreground);
   overflow-wrap: anywhere;
@@ -96,4 +173,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }

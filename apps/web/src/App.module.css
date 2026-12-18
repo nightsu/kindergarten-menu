@@ -3,7 +3,7 @@
   max-width: 600px;
   min-height: 100dvh;
   margin-inline: auto;
-  padding: var(--space-6) clamp(16px, 4vw, 32px) calc(var(--space-8) + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-5) clamp(16px, 4vw, 32px) calc(var(--space-8) + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -54,96 +54,11 @@
   flex-shrink: 0;
 }
 
-.statusBar {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
-  height: calc(var(--space-5) + var(--space-3) * 2 + 2px);
-  padding-inline: var(--space-4);
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.statusTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-base);
-  font-weight: 500;
-  color: var(--foreground);
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-}
-
-.statusText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.statusIcon {
-  color: var(--accent-strong);
-  flex-shrink: 0;
-}
-
-.statusActions {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-  --control-height-sm: 1.75rem;
-}
-
 .main {
   flex: 1;
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
   align-content: start;
-}
-
-.weekBar {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface);
-  padding: var(--space-2);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.weekRange {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--foreground);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.dayHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding-inline: var(--space-1);
-}
-
-.dayTitle {
-  font-size: var(--text-lg);
-  font-weight: 500;
-  color: var(--foreground);
-  font-variant-numeric: tabular-nums;
-}
-
-.headerDate {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .meals {

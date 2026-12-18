@@ -17,6 +17,13 @@ export type { DislikeMatchResult } from './dislike.js';
 
 export { computeDraftWarnings } from './draft-warnings.js';
 
+export {
+  collectServedDishes,
+  dayHasServedDishes,
+  resolveDayHomeGuide,
+} from './home-guide.js';
+export type { ResolvedHomeGuide } from './home-guide.js';
+
 export { getActiveMealSlot, resolveTargetView } from './schedule.js';
 export type {
   TargetResolution,
@@ -37,6 +44,7 @@ export {
   DraftWarningSchema,
   DraftWarningTypeSchema,
   FamilyPassRequiredResponseSchema,
+  HomeAdviceSchema,
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
   MealSlotSchema,
@@ -73,6 +81,7 @@ export type {
   DraftWarning,
   DraftWarningType,
   FamilyPassRequiredResponse,
+  HomeAdvice,
   MealSlot,
   MealsRecord,
   MenuDay,

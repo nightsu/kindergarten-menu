@@ -58,11 +58,20 @@ export const MealsRecordSchema = z.object({
 });
 export type MealsRecord = z.infer<typeof MealsRecordSchema>;
 
+export const HomeAdviceSchema = z.object({
+  headline: z.string().trim().min(1).max(48),
+  summary: z.string().trim().min(1).max(160),
+  shouldEat: z.array(z.string().trim().min(1).max(80)).min(1).max(4),
+  avoidOrLess: z.array(z.string().trim().min(1).max(80)).min(1).max(4),
+});
+export type HomeAdvice = z.infer<typeof HomeAdviceSchema>;
+
 export const MenuDaySchema = z
   .object({
     date: CalendarDateSchema,
     weekday: z.number().int().min(1).max(7),
     meals: MealsRecordSchema,
+    homeAdvice: HomeAdviceSchema.nullable().optional(),
   })
   .superRefine((day, ctx) => {
     if (isValidCalendarDate(day.date)) {

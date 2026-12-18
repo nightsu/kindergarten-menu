@@ -4,13 +4,19 @@ import {
   MenuWeekSchema,
   PublicSettingsSchema,
   PushSettingsSchema,
+  dayHasServedDishes,
   isMondayDate,
   isValidCalendarDate,
   type AdminBootstrapResponse,
   type AdminSessionResponse,
   type AdminWeekResponse,
   type AdminWeeksListResponse,
+  type MenuWeek,
 } from '@kabu-menu/shared';
+import {
+  HomeAdviceGeneratorError,
+  type HomeAdviceGeneratorPort,
+} from '../ai/home-advice-generator.js';
 import type { VisionParserPort } from '../ai/vision-parser.js';
 import type { AdminWeeklyMenuRow, MenuDatabase } from '../db.js';
 import type { DraftStore } from '../drafts/draft-store.js';
@@ -48,6 +54,10 @@ const LogoutBodySchema = z
   })
   .optional();
 
+const GenerateAdviceBodySchema = z.object({
+  week: MenuWeekSchema,
+});
+
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 export interface AdminRoutesDeps {
@@ -55,6 +65,7 @@ export interface AdminRoutesDeps {
   security: SecurityConfig;
   draftStore: DraftStore;
   visionParser: VisionParserPort;
+  homeAdviceGenerator: HomeAdviceGeneratorPort;
   pushEngine: PushEngine;
   clock: () => number;
   loginFailureDelayMs: number;
@@ -95,10 +106,20 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     security,
     draftStore,
     visionParser,
+    homeAdviceGenerator,
     pushEngine,
     clock,
     loginFailureDelayMs,
   } = deps;
+
+  // Sliding-window quota limiter for on-demand AI advice generation (counts every accepted call)
+  const adviceQuotaLimiter = new DualLayerRateLimiter({
+    perIpMaxFailures: 20,
+    perIpWindowMs: 15 * 60 * 1000,
+    globalMaxFailures: 60,
+    globalWindowMs: 60 * 60 * 1000,
+    clock,
+  });
 
   const adminLoginLimiter = new DualLayerRateLimiter({
     perIpMaxFailures: 5,
@@ -391,8 +412,15 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         );
       }
 
+      const normalizedWeek: MenuWeek = {
+        ...parsed.data,
+        days: parsed.data.days.map((day) =>
+          dayHasServedDishes(day) ? day : { ...day, homeAdvice: null },
+        ),
+      };
+
       const updatedAt = new Date(clock()).toISOString();
-      const saved = db.upsertWeek(parsed.data, undefined, updatedAt);
+      const saved = db.upsertWeek(normalizedWeek, undefined, updatedAt);
       return respondWithPublishedWeek(
         c,
         toAdminWeekResponse(saved),
@@ -470,11 +498,83 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       );
       return c.json(dispatch, 200);
     })
+    .post('/api/admin/advice/generate', async (c) => {
+      const ip = extractClientIp(c, security.trustProxy);
+      const limit = adviceQuotaLimiter.check(ip);
+      if (!limit.allowed) {
+        c.header('Retry-After', String(limit.retryAfterSeconds));
+        return c.json(
+          {
+            error: '营养建议生成过于频繁，请稍后再试',
+            retryAfterSeconds: limit.retryAfterSeconds,
+          },
+          429,
+        );
+      }
+
+      if (
+        homeAdviceGenerator.isConfigured &&
+        !homeAdviceGenerator.isConfigured()
+      ) {
+        return c.json(
+          {
+            error: 'AI 模型未配置：请设置 AI_API_KEY（或 DEEPSEEK_API_KEY）',
+          },
+          503,
+        );
+      }
+
+      let rawBody: unknown;
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+
+      const parsed = GenerateAdviceBodySchema.safeParse(rawBody);
+      if (!parsed.success) {
+        return c.json(
+          {
+            error: '食谱数据校验失败',
+            issues: parsed.error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              message: issue.message,
+            })),
+          },
+          400,
+        );
+      }
+
+      adviceQuotaLimiter.recordAttempt(ip);
+
+      try {
+        const result = await homeAdviceGenerator.populateWeekAdvice({
+          week: parsed.data.week,
+          dislikeKeywords: db.getPublicSettings().dislikeKeywords,
+        });
+        return c.json(
+          {
+            week: result.week,
+            modelUsed: result.modelUsed,
+          },
+          200,
+        );
+      } catch (err) {
+        if (err instanceof HomeAdviceGeneratorError && err.statusCode === 503) {
+          return c.json({ error: err.message }, 503);
+        }
+        const message =
+          err instanceof Error ? err.message : '回家营养建议生成失败';
+        return c.json({ error: message }, 502);
+      }
+    })
     .route(
       '/',
       createDraftRoutes({
+        db,
         draftStore,
         visionParser,
+        homeAdviceGenerator,
         pushEngine,
         clock,
         toAdminWeekResponse,

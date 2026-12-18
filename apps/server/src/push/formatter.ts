@@ -1,6 +1,7 @@
 import {
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
+  dayHasServedDishes,
   matchDislikes,
   type DishItem,
   type MenuDay,
@@ -193,14 +194,35 @@ export function formatTomorrowMenuMessage(
 
   if (todayDay) {
     const recap = formatTodayRecapLine(todayDay);
+    const advice = dayHasServedDishes(todayDay)
+      ? (todayDay.homeAdvice ?? null)
+      : null;
+    if (advice || recap) {
+      htmlBlocks.push(
+        `<hr style="border:none;border-top:1px solid #e7e3d9;margin:12px 0;" />`,
+      );
+    }
+
+    if (advice) {
+      plainLines.push('');
+      plainLines.push(`🏠 今晚回家饮食建议：${advice.headline}`);
+      plainLines.push(`🥗 宜补：${advice.shouldEat.join('；')}`);
+      plainLines.push(`🚫 少吃：${advice.avoidOrLess.join('；')}`);
+
+      htmlBlocks.push(
+        `<div style="margin:6px 0 8px 0;padding:10px 12px;background:#f5f9f6;border:1px solid #d5e6da;border-radius:10px;font-size:13px;color:#222823;">` +
+          `<p style="margin:0 0 4px 0;"><strong>🏠 今晚回家饮食建议：${escapeHtml(advice.headline)}</strong></p>` +
+          `<p style="margin:2px 0;color:#266848;"><strong>🥗 宜补：</strong>${escapeHtml(advice.shouldEat.join('；'))}</p>` +
+          `<p style="margin:2px 0;color:#9b4d14;"><strong>🚫 少吃：</strong>${escapeHtml(advice.avoidOrLess.join('；'))}</p>` +
+          `</div>`,
+      );
+    }
+
     if (recap) {
       plainLines.push('');
       plainLines.push('📋 今日在园已吃（晚餐避重样参考）');
       plainLines.push(recap);
 
-      htmlBlocks.push(
-        `<hr style="border:none;border-top:1px solid #e7e3d9;margin:12px 0;" />`,
-      );
       htmlBlocks.push(
         `<p style="margin:4px 0;font-size:13px;color:#5f665f;"><strong>📋 今日在园已吃（晚餐避重样参考）</strong><br/>${escapeHtml(recap)}</p>`,
       );

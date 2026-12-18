@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Hono } from 'hono';
 import {
+  createHomeAdviceGeneratorFromEnv,
+  type HomeAdviceGeneratorPort,
+} from './ai/home-advice-generator.js';
+import {
   createVisionParserFromEnv,
   type VisionParserPort,
 } from './ai/vision-parser.js';
@@ -35,6 +39,7 @@ export interface CreateAppOptions {
   seedDemoIfEmpty?: boolean;
   loginFailureDelayMs?: number;
   visionParser?: VisionParserPort;
+  homeAdviceGenerator?: HomeAdviceGeneratorPort;
   pushSender?: PushSenderPort;
   enableScheduler?: boolean;
 }
@@ -77,6 +82,8 @@ export function createApp(options: CreateAppOptions = {}) {
   draftStore.purgeExpiredDrafts(clock());
 
   const visionParser = options.visionParser ?? createVisionParserFromEnv(env);
+  const homeAdviceGenerator =
+    options.homeAdviceGenerator ?? createHomeAdviceGeneratorFromEnv(env);
 
   const shouldSeed =
     options.seedDemoIfEmpty ??
@@ -108,6 +115,7 @@ export function createApp(options: CreateAppOptions = {}) {
     security,
     draftStore,
     visionParser,
+    homeAdviceGenerator,
     pushEngine,
     clock,
     loginFailureDelayMs,

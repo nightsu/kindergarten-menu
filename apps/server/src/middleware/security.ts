@@ -359,6 +359,11 @@ export class DualLayerRateLimiter {
     }
   }
 
+  /** Alias for quota-based endpoints where every accepted call consumes a slot. */
+  recordAttempt(ip: string): void {
+    this.recordFailure(ip);
+  }
+
   resetIp(ip: string): void {
     this.perIpFailures.delete(ip);
   }

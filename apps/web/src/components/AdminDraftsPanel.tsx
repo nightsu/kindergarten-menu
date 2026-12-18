@@ -49,6 +49,9 @@ interface AdminDraftsPanelProps {
     options: { pushImmediately: boolean },
   ) => Promise<void>;
   onDeleteDraft: (draftId: string) => Promise<void>;
+  onGenerateAdvice?: (
+    week: MenuWeek,
+  ) => Promise<{ week: MenuWeek; modelUsed: string }>;
 }
 
 function warningMeta(warning: DraftWarning): {
@@ -87,6 +90,7 @@ export function AdminDraftsPanel({
   onUploadAndParse,
   onPublishDraft,
   onDeleteDraft,
+  onGenerateAdvice,
 }: AdminDraftsPanelProps) {
   const [targetWeekStart, setTargetWeekStart] = useState(initialMonday);
   const [lastPrep, setLastPrep] = useState<PreparedMenuImage | null>(null);
@@ -424,6 +428,7 @@ export function AdminDraftsPanel({
             hideWeekSwitcher
             submitLabel="确认无误并发布"
             onDraftChange={handleReviewWeekChange}
+            onGenerateAdvice={onGenerateAdvice}
             onSave={(editedWeek, options) =>
               onPublishDraft(activeDraft.id, editedWeek, options)
             }
