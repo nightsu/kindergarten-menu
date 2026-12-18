@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { matchDietaryProfile, matchDislikes } from '../src/dislike.js';
+import {
+  buildDietaryProfileKey,
+  matchDietaryProfile,
+  matchDislikes,
+} from '../src/dislike.js';
 
 describe('Seam 1: DislikeRadar (matchDislikes)', () => {
   it('matches keywords in DishItem.name and DishItem.allergyAlt while ignoring DishItem.note', () => {
@@ -66,7 +70,198 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
       dislikeKeywords: ['芒果', '菠萝'],
     });
     expect(res.hasAnyMatch).toBe(true);
+    expect(res.hasAlertMatch).toBe(true);
     expect(res.allergy.matchedKeywords).toEqual(['芒果', '虾']);
     expect(res.dislike.matchedKeywords).toEqual(['菠萝']);
+    expect(res.liked.hasMatch).toBe(false);
+  });
+
+  it('uses fresh AI semantic dietaryFlags to distinguish cooking styles (煎鸡蛋 vs 清水蛋 vs 蛋花汤)', () => {
+    const profile = {
+      allergyKeywords: [],
+      dislikeKeywords: ['清水蛋'],
+      likedKeywords: ['煎鸡蛋'],
+    };
+    const profileHash = buildDietaryProfileKey(profile);
+
+    const boiledQuailEgg = {
+      name: '清水鹌鹑蛋',
+      allergyAlt: null,
+      note: '补充优质蛋白',
+      truncated: false,
+      dietaryFlags: {
+        likedHits: [],
+        dislikeHits: ['清水蛋'],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash,
+      },
+    };
+    const friedEgg = {
+      name: '番茄煎荷包蛋',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['煎鸡蛋'],
+        dislikeHits: [],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash,
+      },
+    };
+    const eggDropSoup = {
+      name: '紫菜蛋花汤',
+      allergyAlt: null,
+      note: '含煎鸡蛋风味',
+      truncated: false,
+      dietaryFlags: {
+        likedHits: [],
+        dislikeHits: [],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash,
+      },
+    };
+
+    const resBoiled = matchDietaryProfile(boiledQuailEgg, profile);
+    expect(resBoiled.dislike.hasMatch).toBe(true);
+    expect(resBoiled.dislike.matchedKeywords).toEqual(['清水蛋']);
+    expect(resBoiled.liked.hasMatch).toBe(false);
+    expect(resBoiled.hasAlertMatch).toBe(true);
+
+    const resFried = matchDietaryProfile(friedEgg, profile);
+    expect(resFried.liked.hasMatch).toBe(true);
+    expect(resFried.liked.matchedKeywords).toEqual(['煎鸡蛋']);
+    expect(resFried.dislike.hasMatch).toBe(false);
+    expect(resFried.hasAnyMatch).toBe(false);
+    expect(resFried.hasAlertMatch).toBe(false);
+
+    const resSoup = matchDietaryProfile(eggDropSoup, profile);
+    expect(resSoup.allergy.hasMatch).toBe(false);
+    expect(resSoup.dislike.hasMatch).toBe(false);
+    expect(resSoup.liked.hasMatch).toBe(false);
+  });
+
+  it('enforces allergy > dislike > liked precedence and invalidates stale profileHash immediately', () => {
+    const profile = {
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['菠萝'],
+      likedKeywords: ['酸奶', '通心粉'],
+    };
+    const profileHash = buildDietaryProfileKey(profile);
+
+    // Allergy overrides liked even if AI emitted both
+    const yogurt = {
+      name: '原味酸奶',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['酸奶'],
+        dislikeHits: [],
+        allergyHits: ['牛奶'],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash,
+      },
+    };
+    const resYogurt = matchDietaryProfile(yogurt, profile);
+    expect(resYogurt.allergy.hasMatch).toBe(true);
+    expect(resYogurt.liked.hasMatch).toBe(false);
+
+    // Dislike overrides liked so a dish is never simultaneously liked and disliked
+    const conflictingDish = {
+      name: '菠萝通心粉',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['通心粉'],
+        dislikeHits: ['菠萝'],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash,
+      },
+    };
+    const resConflict = matchDietaryProfile(conflictingDish, profile);
+    expect(resConflict.dislike.hasMatch).toBe(true);
+    expect(resConflict.liked.hasMatch).toBe(false);
+
+    // Stale profileHash: removing '牛奶' from allergyKeywords invalidates old AI flags immediately
+    const updatedProfile = {
+      allergyKeywords: [],
+      dislikeKeywords: ['菠萝'],
+      likedKeywords: ['酸奶', '通心粉'],
+    };
+    const resAfterRemoval = matchDietaryProfile(yogurt, updatedProfile);
+    expect(resAfterRemoval.allergy.hasMatch).toBe(false);
+    expect(resAfterRemoval.liked.hasMatch).toBe(true);
+    expect(resAfterRemoval.liked.matchedKeywords).toEqual(['酸奶']);
+  });
+
+  it('prevents delimiter collisions in buildDietaryProfileKey, filters hallucinated AI hits, and ignores allergyAlt for liked badges', () => {
+    // Delimiter collision check: ["虾,凤梨"] vs ["虾"] + ["凤梨"]
+    const keyA = buildDietaryProfileKey({
+      allergyKeywords: ['虾,凤梨'],
+      dislikeKeywords: [],
+      likedKeywords: [],
+    });
+    const keyB = buildDietaryProfileKey({
+      allergyKeywords: ['虾'],
+      dislikeKeywords: ['凤梨'],
+      likedKeywords: [],
+    });
+    expect(keyA).not.toBe(keyB);
+
+    // Long profile (>120 canonical chars) still produces deterministic compact key <= 128 chars
+    const longKeywords = Array.from({ length: 15 }, (_, i) => `测试超长食材关键词编号${i + 1}`);
+    const longKey1 = buildDietaryProfileKey({
+      allergyKeywords: longKeywords,
+      dislikeKeywords: longKeywords,
+      likedKeywords: longKeywords,
+    });
+    const longKey2 = buildDietaryProfileKey({
+      allergyKeywords: [...longKeywords].reverse(),
+      dislikeKeywords: longKeywords,
+      likedKeywords: longKeywords,
+    });
+    expect(longKey1).toBe(longKey2);
+    expect(longKey1.length).toBeLessThanOrEqual(128);
+
+    // Hallucinated AI keyword not in configured profile is ignored, and liked keyword in allergyAlt never badges main dish as ❤️
+    const profile = {
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['肥肉'],
+      likedKeywords: ['煎鸡蛋'],
+    };
+    const dishWithAltLikedAndHallucination = {
+      name: '清蒸鳕鱼',
+      allergyAlt: '番茄煎鸡蛋',
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['红烧肉'],
+        dislikeHits: [],
+        allergyHits: ['不存在的幻觉过敏词'],
+        altLikedHits: ['煎鸡蛋'],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        profileHash: buildDietaryProfileKey(profile),
+      },
+    };
+    const res = matchDietaryProfile(dishWithAltLikedAndHallucination, profile);
+    expect(res.allergy.hasMatch).toBe(false);
+    expect(res.dislike.hasMatch).toBe(false);
+    expect(res.liked.hasMatch).toBe(false);
   });
 });

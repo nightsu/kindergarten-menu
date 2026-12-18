@@ -2,12 +2,16 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import {
+  DishDietaryFlagsSchema,
   HomeAdviceSchema,
   MEAL_SLOTS,
   MEAL_SLOT_LABELS,
+  buildDietaryProfileKey,
   dayHasServedDishes,
   expandAllergyKeywordsWithDerivatives,
   matchDislikes,
+  type DishDietaryFlags,
+  type DishItem,
   type HomeAdvice,
   type MenuDay,
   type MenuWeek,
@@ -23,6 +27,7 @@ export interface PopulateWeekAdviceInput {
   week: MenuWeek;
   allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
+  likedKeywords?: readonly string[];
 }
 
 export interface PopulateWeekAdviceResult {
@@ -60,29 +65,57 @@ export class HomeAdviceGeneratorError extends Error {
   }
 }
 
-const DEFAULT_MAX_OUTPUT_TOKENS = 4096;
+const DEFAULT_MAX_OUTPUT_TOKENS = 6144;
+const ADVICE_GENERATION_TIMEOUT_MS = 60_000;
+
+const DishAlertEntrySchema = z.object({
+  likedHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  dislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  allergyHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  altLikedHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  altDislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  altAllergyHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+});
+type DishAlertEntry = z.infer<typeof DishAlertEntrySchema>;
 
 const AdviceResponseEnvelopeSchema = z.object({
   days: z.record(z.string(), HomeAdviceSchema.nullable()),
+  dishAlerts: z.record(z.string(), DishAlertEntrySchema).optional().default({}),
 });
 
 function buildSystemPrompt(): string {
   return [
-    '你是一位温和、实用的中国 3-6 岁学龄前儿童家庭营养顾问。',
-    '根据小朋友一周在幼儿园的每日食谱，为家长生成每天放学后的加餐与晚餐回家搭配建议（HomeAdvice）。',
+    '你是一位温和、实用的中国 3-6 岁学龄前儿童家庭营养顾问，同时负责对园内每道菜品进行语义级饮食偏好打标。',
+    '根据小朋友一周在幼儿园的每日食谱与家长填写的三轨饮食档案（爱吃 likedKeywords、不爱吃 dislikeKeywords、过敏红线 allergyKeywords），一次性完成两件事：',
+    'A. 为每个开园日生成放学加餐与晚餐回家搭配建议（days）；',
+    'B. 为语义上命中任意偏好或过敏的菜品输出精准的稀疏打标（dishAlerts）。',
     '你必须只输出一个合法的 json 对象（不要输出任何额外说明或 markdown 代码块）。',
     '核心要求：',
-    '1. 🚨 过敏食材红线（allergyKeywords）：headline 与 shouldEat 中严格禁止推荐这些过敏食材以及任何同源衍生食材（例如牛奶→酸奶/奶酪/黄油；虾→虾皮/虾滑；花生→花生酱/坚果碎）。',
-    '2. 🍍 不爱吃食材（dislikeKeywords）：headline 与 shouldEat 中严格禁止推荐包含这些不爱吃关键词的食材或菜品。',
-    '3. 🍽️ 在园未吃饱补餐感知：如果当日在园主菜命中了过敏食材（且园方未提供安全替代菜）或命中了不爱吃食材，请在 summary 与 shouldEat 中温和提示宝宝在园可能没吃饱或跳过了该菜，并建议放学加餐与晚餐优先补充优质蛋白。',
-    '4. 结合当日在园五餐实际供应的蛋白质来源、蔬菜颜色、烹调油盐与主食结构，给出接地气、普通中国家庭好做的建议。',
-    '5. 每个有菜品的日期必须输出完整四字段：',
+    '1. 🚨 过敏食材红线（allergyKeywords）：',
+    '   - headline 与 shouldEat 中严格禁止推荐这些过敏食材以及任何同源衍生食材（例如牛奶→酸奶/奶酪/黄油/芝士/奶油；虾→虾皮/虾滑；花生→花生酱/坚果碎）。',
+    '   - 在 dishAlerts 中识别所有过敏原及其同源衍生品（例如过敏「牛奶」时，鲜牛奶、酸奶、奶酪棒、芝士焗饭、奶油浓汤均须标出 allergyHits: ["牛奶"]）。',
+    '   - 注意：dishAlerts 中的 allergyHits / dislikeHits / likedHits 数组元素必须原样填写家长对应的标签词（例如填 "牛奶" 而非自创 "乳制品"）。',
+    '2. 😣 不爱吃/挑食做法（dislikeKeywords）：',
+    '   - headline 与 shouldEat 中严格禁止推荐这些不爱吃食材或做法。',
+    '   - 在 dishAlerts 中结合正反偏好精准区分烹饪做法、形态与同义词别名（如凤梨↔菠萝、番茄↔西红柿、龙眼↔桂圆、基围虾/虾仁↔虾）：例如家长填「清水蛋」不爱吃、「煎鸡蛋」爱吃时，遇到「清水鹌鹑蛋 / 水煮土鸡蛋 / 白煮蛋」须标 dislikeHits: ["清水蛋"]；遇到「番茄煎荷包蛋 / 香煎鸡蛋饼」须标 likedHits: ["煎鸡蛋"]；普通「紫菜蛋花汤」既非白煮整蛋也非煎蛋则不打标。',
+    '3. ❤️ 爱吃/偏爱做法（likedKeywords）：',
+    '   - 当日园内正餐命中 allergyKeywords（无安全替代）或 dislikeKeywords（宝宝在园可能没吃好）时，shouldEat 优先从 likedKeywords 中挑选不与当日园内重复、营养互补的安全菜品作为放学加餐或晚餐补蛋白建议。',
+    '   - 当日园内正餐已有宝宝 likedKeywords 硬菜（在园大概率干饭很香）时，summary 可温和提及，晚餐以清淡时蔬、杂粮与营养查漏补缺为主。',
+    '4. 🏷️ 菜品打标规则（dishAlerts）：',
+    '   - 仅扫描菜名（主菜）与「过敏替代」（填入 altLikedHits / altDislikeHits / altAllergyHits），绝对忽略 [...] 中的园方食疗功效标注（note）。',
+    '   - dishAlerts 采用稀疏字典：key 为菜品前方方括号中的唯一标识（如 "2026-12-18:breakfast:2"），仅需输出有命中的菜品；未命中任何标签的菜品无需列出。',
+    '   - 优先级：若某道菜同时命中过敏与爱吃，只保留 allergyHits，严禁同时标 likedHits；若命中不爱吃，也不要同时标 likedHits。',
+    '5. 每个有菜品的日期在 days 中必须输出完整四字段：',
     '   - headline：单行精炼总结（不超过 36 字，不带前缀标签，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
     '   - summary：今日在园营养速览（1 句话，不超过 120 字，说明在园已覆盖的营养与偏少部分）；',
     '   - shouldEat：回家建议补充数组（2-3 条，每条不超过 60 字，包含 1-2 个晚餐菜品思路和 1 个放学加餐建议）；',
     '   - avoidOrLess：今晚尽量少吃/避重数组（1-3 条，每条不超过 60 字，基于当日园内已吃食材提醒避重或控油糖）。',
     '6. 仅使用“宝宝”“小朋友”等中性称呼，不要编造任何真实姓名或幼儿园名称。',
   ].join('\n');
+}
+
+function makeDishKey(date: string, slot: (typeof MEAL_SLOTS)[number], index: number): string {
+  return `${date}:${slot}:${index}`;
 }
 
 function formatDayMealsForPrompt(day: MenuDay): string {
@@ -93,10 +126,11 @@ function formatDayMealsForPrompt(day: MenuDay): string {
       continue;
     }
     const text = dishes
-      .map((d) => {
+      .map((d, index) => {
+        const key = makeDishKey(day.date, slot, index);
         const alt = d.allergyAlt ? `（过敏替代：${d.allergyAlt}）` : '';
         const note = d.note ? `[${d.note}]` : '';
-        return `${d.name}${alt}${note}`;
+        return `[${key}] ${d.name}${alt}${note}`;
       })
       .join('、');
     lines.push(`  - ${MEAL_SLOT_LABELS[slot]}：${text}`);
@@ -108,19 +142,25 @@ function buildUserPrompt(
   servedDays: readonly MenuDay[],
   allergyKeywords: readonly string[],
   dislikeKeywords: readonly string[],
+  likedKeywords: readonly string[],
   validationFeedback?: string,
 ): string {
   const menuSummary = servedDays.map(formatDayMealsForPrompt).join('\n\n');
+  const likedLine =
+    likedKeywords.length > 0
+      ? `❤️ 宝宝爱吃/偏爱做法（在 dishAlerts 中标出 likedHits；若园内正餐命中不爱吃/过敏，shouldEat 优先从中挑选不重复的安全菜品补餐）：${likedKeywords.join('、')}`
+      : '家长未设置爱吃清单。';
   const allergiesLine =
     allergyKeywords.length > 0
-      ? `🚨 宝宝过敏食材红线（绝对禁止在 headline 和 shouldEat 中推荐，且必须同时规避其同源衍生食材，如牛奶→酸奶/奶酪/黄油、虾→虾皮/虾滑、花生→花生酱/坚果碎）：${allergyKeywords.join('、')}`
+      ? `🚨 宝宝过敏食材红线（绝对禁止在 headline 和 shouldEat 中推荐，且必须同时规避其同源衍生食材，如牛奶→酸奶/奶酪/黄油/芝士、虾→虾皮/虾滑、花生→花生酱/坚果碎；并在 dishAlerts 标出 allergyHits）：${allergyKeywords.join('、')}`
       : '家长未设置过敏食材。';
   const dislikesLine =
     dislikeKeywords.length > 0
-      ? `🍍 宝宝不爱吃/挑食食材（禁止在 headline 和 shouldEat 中推荐；若在园主菜含此食材，请提示放学与晚餐补餐）：${dislikeKeywords.join('、')}`
+      ? `😣 宝宝不爱吃/挑食做法（禁止在 headline 和 shouldEat 中推荐；若在园主菜含此食材或做法，请提示放学与晚餐补餐，并在 dishAlerts 标出 dislikeHits）：${dislikeKeywords.join('、')}`
       : '家长未设置不爱吃食材。';
 
   const exampleDate = servedDays[0]?.date ?? '2026-12-14';
+  const exampleDishKey = `${exampleDate}:breakfast:0`;
   const exampleJson = JSON.stringify(
     {
       days: {
@@ -139,20 +179,31 @@ function buildUserPrompt(
           ],
         },
       },
+      dishAlerts: {
+        [exampleDishKey]: {
+          likedHits: [],
+          dislikeHits: [],
+          allergyHits: [],
+          altLikedHits: [],
+          altDislikeHits: [],
+          altAllergyHits: [],
+        },
+      },
     },
     null,
     2,
   );
 
   const parts = [
-    '请根据以下在园每日食谱，为每个日期生成对应的回家营养搭配建议 json 对象：',
-    allergiesLine,
+    '请根据以下在园每日食谱与三轨饮食档案，生成对应的回家营养搭配建议（days）与稀疏菜品语义打标（dishAlerts）json 对象：',
+    likedLine,
     dislikesLine,
+    allergiesLine,
     '',
-    '本周在园食谱：',
+    '本周在园食谱（每道菜前方的 [YYYY-MM-DD:slot:index] 为 dishAlerts 使用的唯一 key）：',
     menuSummary,
     '',
-    `输出 json 结构示例（days 的 key 必须严格对应上述全部 ${servedDays.length} 个日期：${servedDays.map((d) => d.date).join(', ')}）：`,
+    `输出 json 结构示例（days 的 key 必须严格对应上述全部 ${servedDays.length} 个日期：${servedDays.map((d) => d.date).join(', ')}；dishAlerts 仅需列出语义命中爱吃/不爱吃/过敏的菜品 key）：`,
     exampleJson,
   ];
 
@@ -181,7 +232,14 @@ function parseAndValidateAdvice(
   servedDates: readonly string[],
   allergyKeywords: readonly string[],
   dislikeKeywords: readonly string[],
-): { ok: true; byDate: Record<string, HomeAdvice> } | { ok: false; feedback: string } {
+  likedKeywords: readonly string[],
+):
+  | {
+      ok: true;
+      byDate: Record<string, HomeAdvice>;
+      dishAlerts: Record<string, DishAlertEntry>;
+    }
+  | { ok: false; feedback: string } {
   const cleaned = stripMarkdownFences(rawText);
   if (!cleaned) {
     return {
@@ -197,6 +255,26 @@ function parseAndValidateAdvice(
     return {
       ok: false,
       feedback: `JSON.parse 失败：${err instanceof Error ? err.message : '无效 JSON 语法'}`,
+    };
+  }
+
+  const hasAnyDietaryTrack =
+    allergyKeywords.length > 0 ||
+    dislikeKeywords.length > 0 ||
+    likedKeywords.length > 0;
+  if (
+    hasAnyDietaryTrack &&
+    (typeof parsedJson !== 'object' ||
+      parsedJson === null ||
+      !('dishAlerts' in parsedJson) ||
+      typeof (parsedJson as Record<string, unknown>)['dishAlerts'] !== 'object' ||
+      (parsedJson as Record<string, unknown>)['dishAlerts'] === null ||
+      Array.isArray((parsedJson as Record<string, unknown>)['dishAlerts']))
+  ) {
+    return {
+      ok: false,
+      feedback:
+        '家长已配置三轨饮食档案，输出 json 必须包含合法的 dishAlerts 对象字段（若本周无任何菜品命中可输出 "dishAlerts": {}）。',
     };
   }
 
@@ -265,7 +343,112 @@ function parseAndValidateAdvice(
     }
   }
 
-  return { ok: true, byDate };
+  return { ok: true, byDate, dishAlerts: envelope.data.dishAlerts };
+}
+
+function filterToAllowedKeywords(
+  hits: readonly string[],
+  allowed: readonly string[],
+  forbiddenTerms?: readonly string[],
+): string[] {
+  if (hits.length === 0 || allowed.length === 0) {
+    return [];
+  }
+  const allowedLookup = new Map<string, string>();
+  for (const raw of allowed) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (!allowedLookup.has(lower)) {
+      allowedLookup.set(lower, trimmed);
+    }
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const rawHit of hits) {
+    const trimmed = rawHit.trim();
+    if (!trimmed) continue;
+    const canonical = allowedLookup.get(trimmed.toLowerCase());
+    if (!canonical) continue;
+    if (
+      forbiddenTerms &&
+      forbiddenTerms.length > 0 &&
+      matchDislikes({ name: canonical, allergyAlt: null }, forbiddenTerms)
+        .hasMatch
+    ) {
+      continue;
+    }
+    const lower = canonical.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(canonical);
+    }
+  }
+  return out;
+}
+
+function buildStampedDietaryFlags(
+  dish: Pick<DishItem, 'name' | 'allergyAlt'>,
+  alert: DishAlertEntry | undefined,
+  profileHash: string,
+  allergyKeywords: readonly string[],
+  dislikeKeywords: readonly string[],
+  likedKeywords: readonly string[],
+  forbiddenForLiked: readonly string[],
+): DishDietaryFlags {
+  const allergyHits = filterToAllowedKeywords(
+    alert?.allergyHits ?? [],
+    allergyKeywords,
+  );
+  const altAllergyHits = filterToAllowedKeywords(
+    alert?.altAllergyHits ?? [],
+    allergyKeywords,
+  );
+  const dislikeHits = filterToAllowedKeywords(
+    alert?.dislikeHits ?? [],
+    dislikeKeywords,
+  );
+  const altDislikeHits = filterToAllowedKeywords(
+    alert?.altDislikeHits ?? [],
+    dislikeKeywords,
+  );
+
+  // Deterministic safety guard: never stamp ❤️ liked if dish name or tag hits an allergen derivative or dislike
+  const dishHitsForbidden =
+    forbiddenForLiked.length > 0 &&
+    matchDislikes({ name: dish.name, allergyAlt: null }, forbiddenForLiked)
+      .hasMatch;
+
+  const hasNegative =
+    dishHitsForbidden ||
+    allergyHits.length > 0 ||
+    altAllergyHits.length > 0 ||
+    dislikeHits.length > 0 ||
+    altDislikeHits.length > 0;
+  const likedHits = hasNegative
+    ? []
+    : filterToAllowedKeywords(
+        alert?.likedHits ?? [],
+        likedKeywords,
+        forbiddenForLiked,
+      );
+  const altLikedHits = hasNegative
+    ? []
+    : filterToAllowedKeywords(
+        alert?.altLikedHits ?? [],
+        likedKeywords,
+        forbiddenForLiked,
+      );
+
+  return DishDietaryFlagsSchema.parse({
+    likedHits,
+    dislikeHits,
+    allergyHits,
+    altLikedHits,
+    altDislikeHits,
+    altAllergyHits,
+    profileHash,
+  });
 }
 
 export const defaultAdviceTextGenerator: AdviceTextGenerator = async (req) => {
@@ -281,6 +464,7 @@ export const defaultAdviceTextGenerator: AdviceTextGenerator = async (req) => {
     prompt: req.userPrompt,
     maxOutputTokens: req.maxOutputTokens,
     temperature: 0.3,
+    abortSignal: AbortSignal.timeout(ADVICE_GENERATION_TIMEOUT_MS),
     providerOptions: {
       [req.modelConfig.providerName]: {
         response_format: { type: 'json_object' },
@@ -314,9 +498,14 @@ export class OpenAICompatibleHomeAdviceGenerator
     servedDays: readonly MenuDay[],
     allergyKeywords: readonly string[],
     dislikeKeywords: readonly string[],
+    likedKeywords: readonly string[],
     validationFeedback?: string,
   ): Promise<
-    | { ok: true; byDate: Record<string, HomeAdvice> }
+    | {
+        ok: true;
+        byDate: Record<string, HomeAdvice>;
+        dishAlerts: Record<string, DishAlertEntry>;
+      }
     | { ok: false; feedback: string }
   > {
     try {
@@ -327,6 +516,7 @@ export class OpenAICompatibleHomeAdviceGenerator
           servedDays,
           allergyKeywords,
           dislikeKeywords,
+          likedKeywords,
           validationFeedback,
         ),
         maxOutputTokens:
@@ -337,6 +527,7 @@ export class OpenAICompatibleHomeAdviceGenerator
         servedDays.map((d) => d.date),
         allergyKeywords,
         dislikeKeywords,
+        likedKeywords,
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -370,15 +561,59 @@ export class OpenAICompatibleHomeAdviceGenerator
       );
     }
 
-    const attachAdvice = (byDate: Record<string, HomeAdvice>): MenuWeek => ({
-      ...input.week,
-      days: input.week.days.map((day) => ({
-        ...day,
-        homeAdvice: dayHasServedDishes(day) ? (byDate[day.date] ?? null) : null,
-      })),
+    const allergyKeywords = input.allergyKeywords ?? [];
+    const dislikeKeywords = input.dislikeKeywords;
+    const likedKeywords = input.likedKeywords ?? [];
+    const profileHash = buildDietaryProfileKey({
+      allergyKeywords,
+      dislikeKeywords,
+      likedKeywords,
     });
 
-    const allergyKeywords = input.allergyKeywords ?? [];
+    const forbiddenForLiked = [
+      ...expandAllergyKeywordsWithDerivatives(allergyKeywords),
+      ...dislikeKeywords,
+    ];
+
+    const attachAdvice = (
+      byDate: Record<string, HomeAdvice>,
+      dishAlerts: Record<string, DishAlertEntry>,
+    ): MenuWeek => ({
+      ...input.week,
+      days: input.week.days.map((day) => {
+        if (!dayHasServedDishes(day)) {
+          return { ...day, homeAdvice: null };
+        }
+        const meals = { ...day.meals };
+        for (const slot of MEAL_SLOTS) {
+          const dishes = day.meals[slot];
+          if (!dishes) {
+            continue;
+          }
+          meals[slot] = dishes.map((dish, idx) => {
+            const key = makeDishKey(day.date, slot, idx);
+            return {
+              ...dish,
+              dietaryFlags: buildStampedDietaryFlags(
+                dish,
+                dishAlerts[key],
+                profileHash,
+                allergyKeywords,
+                dislikeKeywords,
+                likedKeywords,
+                forbiddenForLiked,
+              ),
+            };
+          });
+        }
+        return {
+          ...day,
+          meals,
+          homeAdvice: byDate[day.date] ?? null,
+        };
+      }),
+    });
+
     let lastFeedback = '未知生成错误';
 
     if (primary) {
@@ -386,11 +621,12 @@ export class OpenAICompatibleHomeAdviceGenerator
         primary,
         servedDays,
         allergyKeywords,
-        input.dislikeKeywords,
+        dislikeKeywords,
+        likedKeywords,
       );
       if (first.ok) {
         return {
-          week: attachAdvice(first.byDate),
+          week: attachAdvice(first.byDate, first.dishAlerts),
           modelUsed: primary.model,
           retried: false,
           usedFallback: false,
@@ -402,12 +638,13 @@ export class OpenAICompatibleHomeAdviceGenerator
         primary,
         servedDays,
         allergyKeywords,
-        input.dislikeKeywords,
+        dislikeKeywords,
+        likedKeywords,
         first.feedback,
       );
       if (retry.ok) {
         return {
-          week: attachAdvice(retry.byDate),
+          week: attachAdvice(retry.byDate, retry.dishAlerts),
           modelUsed: primary.model,
           retried: true,
           usedFallback: false,
@@ -421,12 +658,13 @@ export class OpenAICompatibleHomeAdviceGenerator
         fallback,
         servedDays,
         allergyKeywords,
-        input.dislikeKeywords,
+        dislikeKeywords,
+        likedKeywords,
         primary ? lastFeedback : undefined,
       );
       if (fallbackAttempt.ok) {
         return {
-          week: attachAdvice(fallbackAttempt.byDate),
+          week: attachAdvice(fallbackAttempt.byDate, fallbackAttempt.dishAlerts),
           modelUsed: fallback.model,
           retried: Boolean(primary),
           usedFallback: Boolean(primary),

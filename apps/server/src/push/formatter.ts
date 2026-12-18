@@ -42,6 +42,7 @@ export interface FormattedPushMessage {
   deepLinkUrl: string | undefined;
   matchedAllergies: string[];
   matchedDislikes: string[];
+  matchedLiked: string[];
 }
 
 export interface BuildDeepLinkInput {
@@ -75,11 +76,17 @@ export function buildAdminLink(baseUrl: string | null): string | undefined {
 function collectDayDietaryMatches(
   day: MenuDay,
   profile: DietaryProfileInput,
-): { matchedAllergies: string[]; matchedDislikes: string[] } {
+): {
+  matchedAllergies: string[];
+  matchedDislikes: string[];
+  matchedLiked: string[];
+} {
   const seenAllergy = new Set<string>();
   const seenDislike = new Set<string>();
+  const seenLiked = new Set<string>();
   const matchedAllergies: string[] = [];
   const matchedDislikes: string[] = [];
+  const matchedLiked: string[] = [];
 
   for (const slot of MEAL_SLOTS) {
     const dishes = day.meals[slot];
@@ -102,9 +109,20 @@ function collectDayDietaryMatches(
           matchedDislikes.push(kw);
         }
       }
+      for (const kw of res.liked.matchedKeywords) {
+        const lower = kw.toLowerCase();
+        if (
+          !seenLiked.has(lower) &&
+          !seenAllergy.has(lower) &&
+          !seenDislike.has(lower)
+        ) {
+          seenLiked.add(lower);
+          matchedLiked.push(kw);
+        }
+      }
     }
   }
-  return { matchedAllergies, matchedDislikes };
+  return { matchedAllergies, matchedDislikes, matchedLiked };
 }
 
 function formatDishPlain(
@@ -112,7 +130,13 @@ function formatDishPlain(
   profile: DietaryProfileInput,
 ): string {
   const res = matchDietaryProfile(dish, profile);
-  const flag = res.allergy.hasMatch ? '🚨' : res.dislike.hasMatch ? '🍍' : '';
+  const flag = res.allergy.hasMatch
+    ? '🚨'
+    : res.dislike.hasMatch
+      ? '🍍'
+      : res.liked.hasMatch
+        ? '❤️'
+        : '';
   const alt = dish.allergyAlt ? `（过敏替代：${dish.allergyAlt}）` : '';
   return `${flag}${dish.name}${alt}`;
 }
@@ -127,6 +151,8 @@ function formatDishHtml(
     nameHtml = `<strong style="color:#b91c1c;">🚨${escapeHtml(dish.name)}</strong>`;
   } else if (res.dislike.hasMatch) {
     nameHtml = `<strong style="color:#ae4613;">🍍${escapeHtml(dish.name)}</strong>`;
+  } else if (res.liked.hasMatch) {
+    nameHtml = `<strong style="color:#be123c;">❤️${escapeHtml(dish.name)}</strong>`;
   } else {
     nameHtml = escapeHtml(dish.name);
   }
@@ -188,11 +214,10 @@ export function formatTomorrowMenuMessage(
   const profile: DietaryProfileInput = {
     allergyKeywords: settings.allergyKeywords,
     dislikeKeywords: settings.dislikeKeywords,
+    likedKeywords: settings.likedKeywords,
   };
-  const { matchedAllergies, matchedDislikes } = collectDayDietaryMatches(
-    tomorrowDay,
-    profile,
-  );
+  const { matchedAllergies, matchedDislikes, matchedLiked } =
+    collectDayDietaryMatches(tomorrowDay, profile);
   const weekdayLabel = formatWeekdayCn(tomorrowDay.weekday);
   const dateLabel = formatMonthDay(tomorrowDay.date);
 
@@ -230,6 +255,15 @@ export function formatTomorrowMenuMessage(
     );
     htmlBlocks.push(
       `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：${escapeHtml(dayContextLabel)}包含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+    );
+  }
+
+  if (matchedLiked.length > 0) {
+    plainLines.push(
+      `❤️ 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
+    );
+    htmlBlocks.push(
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">❤️ 宝宝爱吃：${escapeHtml(dayContextLabel)}含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
     );
   }
 
@@ -314,6 +348,7 @@ export function formatTomorrowMenuMessage(
     deepLinkUrl,
     matchedAllergies,
     matchedDislikes,
+    matchedLiked,
   };
 }
 
@@ -332,11 +367,10 @@ export function formatTodayMorningMessage(
   const profile: DietaryProfileInput = {
     allergyKeywords: settings.allergyKeywords,
     dislikeKeywords: settings.dislikeKeywords,
+    likedKeywords: settings.likedKeywords,
   };
-  const { matchedAllergies, matchedDislikes } = collectDayDietaryMatches(
-    todayDay,
-    profile,
-  );
+  const { matchedAllergies, matchedDislikes, matchedLiked } =
+    collectDayDietaryMatches(todayDay, profile);
   const weekdayLabel = formatWeekdayCn(todayDay.weekday);
   const dateLabel = formatMonthDay(todayDay.date);
   const guide = resolveDayHomeGuide(todayDay, profile);
@@ -371,6 +405,15 @@ export function formatTodayMorningMessage(
     plainLines.push(`🍍 不爱吃提醒：今日含「${matchedDislikes.join('、')}」`);
     htmlBlocks.push(
       `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：今日在园含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+    );
+  }
+
+  if (matchedLiked.length > 0) {
+    plainLines.push(
+      `❤️ 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
+    );
+    htmlBlocks.push(
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">❤️ 宝宝爱吃：今日在园含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
     );
   }
 
@@ -435,6 +478,7 @@ export function formatTodayMorningMessage(
     deepLinkUrl,
     matchedAllergies,
     matchedDislikes,
+    matchedLiked,
   };
 }
 

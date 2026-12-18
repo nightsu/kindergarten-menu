@@ -21,7 +21,11 @@ export {
 } from './dish-category.js';
 export type { DishCategory } from './dish-category.js';
 
-export { matchDietaryProfile, matchDislikes } from './dislike.js';
+export {
+  buildDietaryProfileKey,
+  matchDietaryProfile,
+  matchDislikes,
+} from './dislike.js';
 export type {
   DietaryMatchResult,
   DietaryProfileInput,
@@ -54,6 +58,9 @@ export {
   AdminWeeksListResponseSchema,
   BarkChannelStatusSchema,
   ComplianceConfigSchema,
+  DietarySyncStatusSchema,
+  DietarySyncSummarySchema,
+  DishDietaryFlagsSchema,
   DishItemSchema,
   DraftWarningSchema,
   DraftWarningTypeSchema,
@@ -91,6 +98,9 @@ export type {
   AdminWeeksListResponse,
   BarkChannelStatus,
   ComplianceConfig,
+  DietarySyncStatus,
+  DietarySyncSummary,
+  DishDietaryFlags,
   DishItem,
   DraftWarning,
   DraftWarningType,

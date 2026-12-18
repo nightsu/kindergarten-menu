@@ -244,6 +244,7 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
               week: parsedWeek,
               allergyKeywords: publicSettings.allergyKeywords,
               dislikeKeywords: publicSettings.dislikeKeywords,
+              likedKeywords: publicSettings.likedKeywords,
             });
             finalWeek = enriched.week;
           } catch (adviceErr) {

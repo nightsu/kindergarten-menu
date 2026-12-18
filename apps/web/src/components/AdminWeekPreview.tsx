@@ -3,9 +3,12 @@ import {
   Drumstick,
   Egg,
   Fish,
+  Frown,
+  Heart,
   LeafyGreen,
   Milk,
   Pencil,
+  ShieldAlert,
   Soup,
   Sparkles,
   Trash2,
@@ -25,6 +28,8 @@ import {
   MEAL_SLOT_LABELS,
   dayHasServedDishes,
   inferDishCategory,
+  matchDietaryProfile,
+  type DietaryProfileInput,
   type DishCategory,
   type DishItem,
   type MealSlot,
@@ -64,6 +69,8 @@ interface EditingDishTarget {
 
 export interface AdminWeekPreviewProps {
   week: MenuWeek;
+  /** Optional 3-track dietary profile for rendering preference pills in Admin preview. */
+  dietaryProfile?: DietaryProfileInput;
   /** Called with updated MenuWeek after a lightweight single-dish edit/delete. */
   onUpdateWeek: (nextWeek: MenuWeek) => Promise<void> | void;
   /** Label describing what happens when the dish dialog confirms (e.g. "保存修改" or "更新预览"). */
@@ -72,6 +79,7 @@ export interface AdminWeekPreviewProps {
 
 export function AdminWeekPreview({
   week,
+  dietaryProfile,
   onUpdateWeek,
   saveDishLabel = '保存修改',
 }: AdminWeekPreviewProps) {
@@ -134,12 +142,15 @@ export function AdminWeekPreview({
           return item;
         }
         nameChanged = item.name !== cleanName;
+        const cleanAlt = allergyAlt.trim() || null;
+        const altChanged = (item.allergyAlt ?? null) !== cleanAlt;
         return {
           ...item,
           name: cleanName,
-          allergyAlt: allergyAlt.trim() || null,
+          allergyAlt: cleanAlt,
           note: note.trim() || null,
           truncated: nameChanged ? false : item.truncated,
+          dietaryFlags: nameChanged || altChanged ? null : item.dietaryFlags,
         };
       });
       return {
@@ -274,8 +285,59 @@ export function AdminWeekPreview({
                 {dishes.map((dish, dishIdx) => {
                   const cat = inferDishCategory(dish.name, slot);
                   const CatIcon = CATEGORY_ICONS[cat];
+                  const dietary = dietaryProfile
+                    ? matchDietaryProfile(dish, dietaryProfile)
+                    : null;
+                  const showAllergy = Boolean(dietary?.allergy.hasMatch);
+                  const showDislike =
+                    !showAllergy && Boolean(dietary?.dislike.hasMatch);
+                  const showLiked =
+                    !showAllergy &&
+                    !showDislike &&
+                    Boolean(dietary?.liked.hasMatch);
+                  const rawAllergyText =
+                    dietary?.allergy.matchedKeywords.join('、') ?? '';
+                  const allergyText =
+                    rawAllergyText.length > 10
+                      ? `${rawAllergyText.slice(0, 9)}…`
+                      : rawAllergyText;
+                  const dislikeText =
+                    dietary?.dislike.matchedKeywords.join('、') ?? '';
+                  const likedText =
+                    dietary?.liked.matchedKeywords.join('、') ?? '';
+                  const hasPreferencePill =
+                    showAllergy || showDislike || showLiked;
+                  const hasMetaBadges =
+                    Boolean(dish.allergyAlt) ||
+                    Boolean(dish.note) ||
+                    dish.truncated;
+                  const showSafeAllergySwap = Boolean(
+                    dietary?.allergy.matchedInName &&
+                      dish.allergyAlt &&
+                      !dietary.allergy.matchedInAlt &&
+                      !dietary.dislike.matchedInAlt,
+                  );
+                  const showSafeDislikeSwap = Boolean(
+                    !showAllergy &&
+                      dietary?.dislike.matchedInName &&
+                      dish.allergyAlt &&
+                      !dietary.dislike.matchedInAlt &&
+                      !dietary.allergy.matchedInAlt,
+                  );
                   return (
-                    <li key={`${dish.name}-${dishIdx}`} className={styles.dishItem}>
+                    <li
+                      key={`${dish.name}-${dishIdx}`}
+                      className={[
+                        styles.dishItem,
+                        showAllergy
+                          ? styles.dishItemAllergy
+                          : showDislike
+                            ? styles.dishItemAlert
+                            : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
                       <div className={styles.dishMain}>
                         <span
                           className={[styles.catChip, CATEGORY_CLASS[cat]]
@@ -292,8 +354,65 @@ export function AdminWeekPreview({
                           />
                         </span>
                         <div className={styles.dishText}>
-                          <span className={styles.dishName}>{dish.name}</span>
-                          {dish.allergyAlt || dish.note || dish.truncated ? (
+                          <div className={styles.dishNameRow}>
+                            <span className={styles.dishName}>{dish.name}</span>
+                            {hasPreferencePill ? (
+                              <div className={styles.dishAlertPills}>
+                                {showAllergy ? (
+                                  <Badge
+                                    tone="danger"
+                                    size="sm"
+                                    pill
+                                    icon={
+                                      <ShieldAlert size={11} strokeWidth={1.85} />
+                                    }
+                                    title={`过敏预警：含「${rawAllergyText}」`}
+                                    aria-label={`过敏 · ${rawAllergyText}`}
+                                  >
+                                    {`过敏 · ${allergyText}`}
+                                  </Badge>
+                                ) : showDislike ? (
+                                  <Badge
+                                    tone="warning"
+                                    size="sm"
+                                    pill
+                                    icon={<Frown size={11} strokeWidth={1.85} />}
+                                    title={`不爱吃：命中「${dislikeText}」`}
+                                    aria-label={`不爱吃（${dislikeText}）`}
+                                  >
+                                    不爱吃
+                                  </Badge>
+                                ) : showLiked ? (
+                                  <Badge
+                                    color="rose"
+                                    size="sm"
+                                    pill
+                                    icon={
+                                      <Heart
+                                        size={10}
+                                        strokeWidth={2}
+                                        fill="currentColor"
+                                      />
+                                    }
+                                    title={`宝宝爱吃：命中「${likedText}」`}
+                                    aria-label={`爱吃（${likedText}）`}
+                                  >
+                                    爱吃
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
+                          {showSafeAllergySwap ? (
+                            <p className={styles.altHintDanger}>
+                              {`原菜含过敏食材「${rawAllergyText}」，可更换替代：${dish.allergyAlt}`}
+                            </p>
+                          ) : showSafeDislikeSwap ? (
+                            <p className={styles.altHint}>
+                              {`原菜命中不爱吃「${dislikeText}」，可选替代菜：${dish.allergyAlt}`}
+                            </p>
+                          ) : null}
+                          {hasMetaBadges ? (
                             <div className={styles.dishMeta}>
                               {dish.allergyAlt ? (
                                 <Badge color="amber" size="sm" outline>

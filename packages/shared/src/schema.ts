@@ -27,6 +27,18 @@ export const MEAL_SLOT_LABELS: Record<MealSlot, string> = {
 
 const BRACKET_RE = /[()（）]/;
 
+export const DishDietaryFlagsSchema = z.object({
+  likedHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  dislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  allergyHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  altLikedHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  altDislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  altAllergyHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  /** Deterministic signature of the 3-track profile evaluated by AI so removed/changed tags never leave stale flags. */
+  profileHash: z.string().trim().min(1).max(128).optional(),
+});
+export type DishDietaryFlags = z.infer<typeof DishDietaryFlagsSchema>;
+
 export const DishItemSchema = z.object({
   name: z
     .string()
@@ -40,6 +52,7 @@ export const DishItemSchema = z.object({
   allergyAlt: z.string().trim().min(1).max(40).nullable(),
   note: z.string().trim().min(1).max(120).nullable(),
   truncated: z.boolean().default(false),
+  dietaryFlags: DishDietaryFlagsSchema.nullable().optional(),
 });
 export type DishItem = z.infer<typeof DishItemSchema>;
 
@@ -152,10 +165,29 @@ export const PublicSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1).max(40),
   hideSchoolName: z.boolean(),
   cutoffHour: z.number().int().min(0).max(23),
-  allergyKeywords: z.array(z.string().trim().min(1).max(20)).max(30).default([]),
-  dislikeKeywords: z.array(z.string().trim().min(1).max(20)).max(30),
+  likedKeywords: z.array(z.string().trim().min(1).max(36)).max(30).default([]),
+  allergyKeywords: z.array(z.string().trim().min(1).max(36)).max(30).default([]),
+  dislikeKeywords: z.array(z.string().trim().min(1).max(36)).max(30),
 });
 export type PublicSettings = z.infer<typeof PublicSettingsSchema>;
+
+export const DietarySyncSummarySchema = z.object({
+  triggered: z.boolean(),
+  background: z.boolean().optional(),
+  updatedWeeks: z.number().int().min(0),
+  updatedDrafts: z.number().int().min(0),
+  warning: z.string().optional(),
+});
+export type DietarySyncSummary = z.infer<typeof DietarySyncSummarySchema>;
+
+export const DietarySyncStatusSchema = z.object({
+  running: z.boolean(),
+  updatedWeeks: z.number().int().min(0),
+  updatedDrafts: z.number().int().min(0),
+  warning: z.string().nullable(),
+  completedAt: z.string().nullable(),
+});
+export type DietarySyncStatus = z.infer<typeof DietarySyncStatusSchema>;
 
 export const ComplianceConfigSchema = z.object({
   icpNumber: z.string().nullable(),
@@ -333,6 +365,7 @@ export const AdminBootstrapResponseSchema = z.object({
   familyPassEnabled: z.boolean(),
   familyShareUrl: z.string().nullable(),
   weeks: z.array(AdminWeekResponseSchema),
+  dietarySyncStatus: DietarySyncStatusSchema.optional(),
 });
 export type AdminBootstrapResponse = z.infer<
   typeof AdminBootstrapResponseSchema

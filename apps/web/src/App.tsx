@@ -489,6 +489,7 @@ function PublicMenuView() {
       return null;
     }
     const dietaryProfile = {
+      likedKeywords: bootstrap.settings.likedKeywords,
       allergyKeywords: bootstrap.settings.allergyKeywords,
       dislikeKeywords: bootstrap.settings.dislikeKeywords,
     };
@@ -618,6 +619,7 @@ function PublicMenuView() {
                   key={slot}
                   slot={slot}
                   dishes={currentDay.meals[slot]}
+                  likedKeywords={bootstrap.settings.likedKeywords}
                   allergyKeywords={bootstrap.settings.allergyKeywords}
                   dislikeKeywords={bootstrap.settings.dislikeKeywords}
                   isActiveSlot={

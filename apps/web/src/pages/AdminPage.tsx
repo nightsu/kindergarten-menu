@@ -138,10 +138,11 @@ export default function AdminPage() {
   const [lastTestResult, setLastTestResult] =
     useState<PushDispatchResponse | null>(null);
   const [notice, setNotice] = useState<{
-    tone: 'success' | 'warning' | 'danger';
+    tone: 'success' | 'warning' | 'danger' | 'info';
     title: string;
     text: string;
   } | null>(null);
+  const [syncPolling, setSyncPolling] = useState(false);
 
   const loadBootstrap = useCallback(async () => {
     const [data, drafts] = await Promise.all([
@@ -183,6 +184,63 @@ export default function AdminPage() {
       active = false;
     };
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!syncPolling || !authenticated) {
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        try {
+          const [data, drafts] = await Promise.all([
+            fetchAdminBootstrap(),
+            fetchAdminDrafts().catch(() => null),
+          ]);
+          if (cancelled) return;
+          setBootstrap(data);
+          if (drafts) {
+            setDraftsData(drafts);
+          }
+          const status = data.dietarySyncStatus;
+          if (!status || !status.running) {
+            setSyncPolling(false);
+            if (status?.warning) {
+              setNotice({
+                tone: 'warning',
+                title: '饮食档案已保存（部分食谱待同步）',
+                text: status.warning,
+              });
+            } else if (status) {
+              const parts: string[] = [];
+              if (status.updatedWeeks > 0) {
+                parts.push(`${status.updatedWeeks} 份已发布周食谱`);
+              }
+              if (status.updatedDrafts > 0) {
+                parts.push(`${status.updatedDrafts} 份待发布草稿`);
+              }
+              setNotice({
+                tone: 'success',
+                title: '已保存并完成后台 AI 食谱同步',
+                text:
+                  parts.length > 0
+                    ? `已在后台根据最新三轨饮食档案重新分析 ${parts.join('与')} 的菜品喜好标签和回家建议。`
+                    : '三轨饮食档案后台同步已完成。',
+              });
+            }
+          }
+        } catch {
+          if (!cancelled) {
+            setSyncPolling(false);
+          }
+        }
+      })();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [syncPolling, authenticated]);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -384,11 +442,53 @@ export default function AdminPage() {
     }
   };
 
-  const handleSaveSettings = async (nextSettings: PublicSettings) => {
+  const handleSaveSettings = async (
+    nextSettings: PublicSettings,
+    options?: { hadDietaryChanges?: boolean },
+  ) => {
     setNotice(null);
     try {
-      await saveAdminSettings(nextSettings);
+      const { dietarySync } = await saveAdminSettings(nextSettings);
       await loadBootstrap();
+      if (dietarySync.warning) {
+        setSyncPolling(false);
+        setNotice({
+          tone: 'warning',
+          title: '饮食档案已保存（部分食谱待同步）',
+          text: dietarySync.warning,
+        });
+      } else if (dietarySync.triggered && dietarySync.background) {
+        setSyncPolling(true);
+        setNotice({
+          tone: 'info',
+          title: '饮食档案已保存，AI 正在后台继续同步食谱…',
+          text: '设置已立即生效，正在后台重新分析周食谱与待发布草稿，完成后将自动刷新预览。',
+        });
+      } else if (dietarySync.triggered) {
+        setSyncPolling(false);
+        const parts: string[] = [];
+        if (dietarySync.updatedWeeks > 0) {
+          parts.push(`${dietarySync.updatedWeeks} 份已发布周食谱`);
+        }
+        if (dietarySync.updatedDrafts > 0) {
+          parts.push(`${dietarySync.updatedDrafts} 份待发布草稿`);
+        }
+        setNotice({
+          tone: 'success',
+          title: '已保存并同步 AI 食谱分析',
+          text:
+            parts.length > 0
+              ? `已根据最新三轨饮食档案重新分析 ${parts.join('与')} 的菜品喜好标签和回家建议。`
+              : '已保存三轨饮食档案。',
+        });
+      } else if (options?.hadDietaryChanges) {
+        setSyncPolling(false);
+        setNotice({
+          tone: 'success',
+          title: '三轨饮食档案已保存',
+          text: '当前暂无需要重算的当周/未来食谱或待发布草稿，后续上传新食谱时将自动套用。',
+        });
+      }
     } catch (err) {
       if (err instanceof AdminApiError && err.status === 401) {
         setAuthenticated(false);
@@ -609,6 +709,11 @@ export default function AdminPage() {
                 drafts={draftsData?.drafts ?? []}
                 dailyQuota={draftsData?.dailyQuota ?? null}
                 publishedWeeks={bootstrap.weeks}
+                dietaryProfile={{
+                  likedKeywords: bootstrap.settings.likedKeywords,
+                  dislikeKeywords: bootstrap.settings.dislikeKeywords,
+                  allergyKeywords: bootstrap.settings.allergyKeywords,
+                }}
                 onUploadAndParse={handleUploadAndParse}
                 onPublishDraft={handlePublishDraft}
                 onDeleteDraft={handleDeleteDraft}

@@ -126,6 +126,7 @@ const SAMPLE_SETTINGS: PublicSettings = {
   siteTitle: '宝宝每日食谱',
   hideSchoolName: true,
   cutoffHour: 16,
+  likedKeywords: ['煎鸡蛋'],
   allergyKeywords: ['芒果'],
   dislikeKeywords: ['菠萝'],
 };
@@ -189,7 +190,7 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
     expect(html).toContain('删除该周');
   });
 
-  it('renders AdminPreferencesTab with dual-track dietary inputs and dual-window push toggles', () => {
+  it('renders AdminPreferencesTab with three-track dietary inputs and dual-window push toggles', () => {
     const html = renderToString(
       <AdminPreferencesTab
         settings={SAMPLE_SETTINGS}
@@ -216,8 +217,10 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
       />,
     );
 
-    expect(html).toContain('过敏食材（严格规避）');
-    expect(html).toContain('不爱吃 / 挑食食材');
+    expect(html).toContain('❤️ 爱吃 / 偏爱做法');
+    expect(html).toContain('😣 不爱吃 / 挑食做法');
+    expect(html).toContain('🚨 过敏食材（安全红线）');
+    expect(html).toContain('保存设置');
     expect(html).toContain('前一晚明日食谱预告');
     expect(html).toContain('当天上午食谱与回家备餐建议');
     expect(html).toContain('上午食谱与备餐');
@@ -242,5 +245,74 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
     expect(html).toContain('data-state="inactive"');
     expect(html).toContain('hidden=""');
     expect(html).toContain('偏好面板');
+  });
+
+  it('renders Plan 1 preference pills (过敏 / 不爱吃 / 爱吃) and safe swap hints inside AdminWeekPreview', () => {
+    const weeksWithDietaryHits: AdminWeekResponse[] = [
+      {
+        ...SAMPLE_PUBLISHED_WEEKS[0]!,
+        week: {
+          ...SAMPLE_PUBLISHED_WEEKS[0]!.week,
+          days: [
+            {
+              date: '2026-12-18',
+              weekday: 5,
+              meals: {
+                breakfast: [
+                  {
+                    name: '番茄煎鸡蛋面',
+                    allergyAlt: null,
+                    note: null,
+                    truncated: false,
+                  },
+                  {
+                    name: '菠萝包',
+                    allergyAlt: '原味小馒头',
+                    note: null,
+                    truncated: false,
+                  },
+                  {
+                    name: '芒果西米露',
+                    allergyAlt: '银耳雪梨汤',
+                    note: null,
+                    truncated: false,
+                  },
+                ],
+                morning_snack: null,
+                lunch: null,
+                afternoon_snack: null,
+                dinner: null,
+              },
+            },
+          ],
+        },
+      },
+    ];
+
+    const html = renderToString(
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
+        drafts={[]}
+        dailyQuota={{ date: '2026-12-18', used: 1, limit: 20 }}
+        publishedWeeks={weeksWithDietaryHits}
+        dietaryProfile={{
+          likedKeywords: ['煎鸡蛋'],
+          dislikeKeywords: ['菠萝'],
+          allergyKeywords: ['芒果'],
+        }}
+        onUploadAndParse={async () => null}
+        onPublishDraft={async () => {}}
+        onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
+      />,
+    );
+
+    expect(html).toContain('过敏 · 芒果');
+    expect(html).toContain('原菜含过敏食材「芒果」，可更换替代：银耳雪梨汤');
+    expect(html).toContain('不爱吃');
+    expect(html).toContain('原菜命中不爱吃「菠萝」，可选替代菜：原味小馒头');
+    expect(html).toContain('爱吃');
   });
 });

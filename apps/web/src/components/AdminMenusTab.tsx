@@ -26,6 +26,7 @@ import {
   reanchorMenuWeekToMonday,
   type AdminDraftsListResponse,
   type AdminWeekResponse,
+  type DietaryProfileInput,
   type DraftWarning,
   type MenuDraftResponse,
   type MenuWeek,
@@ -49,6 +50,7 @@ export interface AdminMenusTabProps {
   drafts: MenuDraftResponse[];
   dailyQuota: AdminDraftsListResponse['dailyQuota'] | null;
   publishedWeeks: AdminWeekResponse[];
+  dietaryProfile?: DietaryProfileInput;
   onUploadAndParse: (params: {
     blob: Blob;
     filename: string;
@@ -104,6 +106,7 @@ export function AdminMenusTab({
   drafts,
   dailyQuota,
   publishedWeeks,
+  dietaryProfile,
   onUploadAndParse,
   onPublishDraft,
   onDeleteDraft,
@@ -489,6 +492,7 @@ export function AdminMenusTab({
           <AdminWeekPreview
             key={`${activeDraft.id}-${activeDraftWeek.weekStart}`}
             week={activeDraftWeek}
+            dietaryProfile={dietaryProfile}
             saveDishLabel="更新预览"
             onUpdateWeek={(nextWeek) => {
               setDraftEdits((prev) => ({
@@ -646,6 +650,7 @@ export function AdminMenusTab({
             <AdminWeekPreview
               key={activePublished.week.weekStart}
               week={activePublished.week}
+              dietaryProfile={dietaryProfile}
               saveDishLabel="保存修改"
               onUpdateWeek={(nextWeek) =>
                 onSavePublishedWeek(

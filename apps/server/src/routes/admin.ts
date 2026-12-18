@@ -5,14 +5,19 @@ import {
   MenuWeekSchema,
   PublicSettingsSchema,
   PushSettingsSchema,
+  buildDietaryProfileKey,
   dayHasServedDishes,
+  getShanghaiDateTime,
   isMondayDate,
   isValidCalendarDate,
   type AdminBootstrapResponse,
   type AdminSessionResponse,
   type AdminWeekResponse,
   type AdminWeeksListResponse,
+  type DietarySyncStatus,
+  type DietarySyncSummary,
   type MenuWeek,
+  type PublicSettings,
 } from '@kabu-menu/shared';
 import {
   HomeAdviceGeneratorError,
@@ -73,6 +78,7 @@ export interface AdminRoutesDeps {
   pushEngine: PushEngine;
   clock: () => number;
   loginFailureDelayMs: number;
+  inlineSyncBudgetMs?: number;
 }
 
 function toAdminWeekResponse(row: AdminWeeklyMenuRow): AdminWeekResponse {
@@ -115,7 +121,138 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     pushEngine,
     clock,
     loginFailureDelayMs,
+    inlineSyncBudgetMs = 15_000,
   } = deps;
+
+  let activeSyncRunId = 0;
+  let activeSyncPromise: Promise<void> | null = null;
+  let latestSyncStatus: DietarySyncStatus = {
+    running: false,
+    updatedWeeks: 0,
+    updatedDrafts: 0,
+    warning: null,
+    completedAt: null,
+  };
+
+  async function runDietarySyncLoop(params: {
+    runId: number;
+    savedSettings: PublicSettings;
+    ip: string;
+    targetWeeks: ReturnType<MenuDatabase['listWeeks']>;
+    targetDrafts: ReturnType<DraftStore['listDrafts']>;
+  }): Promise<{
+    superseded: boolean;
+    updatedWeeks: number;
+    updatedDrafts: number;
+    warning?: string;
+  }> {
+    const { runId, savedSettings, ip, targetWeeks, targetDrafts } = params;
+    const expectedProfileKey = buildDietaryProfileKey(savedSettings);
+    const failures: string[] = [];
+    let updatedWeeks = 0;
+    let updatedDrafts = 0;
+
+    const isSuperseded = () =>
+      runId !== activeSyncRunId ||
+      buildDietaryProfileKey(db.getPublicSettings()) !== expectedProfileKey;
+
+    for (const row of targetWeeks) {
+      if (isSuperseded()) {
+        return { superseded: true, updatedWeeks, updatedDrafts };
+      }
+      const limit = adviceQuotaLimiter.check(ip);
+      if (!limit.allowed) {
+        failures.push('AI 重算触发频率已达上限');
+        break;
+      }
+      adviceQuotaLimiter.recordAttempt(ip);
+      try {
+        const enriched = await homeAdviceGenerator.populateWeekAdvice({
+          week: row.payload,
+          allergyKeywords: savedSettings.allergyKeywords,
+          dislikeKeywords: savedSettings.dislikeKeywords,
+          likedKeywords: savedSettings.likedKeywords,
+        });
+        if (isSuperseded()) {
+          return { superseded: true, updatedWeeks, updatedDrafts };
+        }
+        const writeIso = new Date(clock()).toISOString();
+        const applied = db.updateWeekInPlace(enriched.week, writeIso, {
+          updatedAt: row.updatedAt,
+          revision: row.revision,
+        });
+        if (applied) {
+          updatedWeeks += 1;
+          latestSyncStatus = {
+            ...latestSyncStatus,
+            updatedWeeks,
+          };
+        } else {
+          failures.push(`周食谱 ${row.weekStart} 在重算期间已被修改，已跳过覆盖以保护新改动`);
+        }
+      } catch (err) {
+        failures.push(err instanceof Error ? err.message : '周食谱 AI 同步失败');
+      }
+    }
+
+    for (const draft of targetDrafts) {
+      if (isSuperseded()) {
+        return { superseded: true, updatedWeeks, updatedDrafts };
+      }
+      const limit = adviceQuotaLimiter.check(ip);
+      if (!limit.allowed) {
+        failures.push('AI 重算触发频率已达上限');
+        break;
+      }
+      adviceQuotaLimiter.recordAttempt(ip);
+      const snapshotJson = JSON.stringify(draft.week);
+      try {
+        const enriched = await homeAdviceGenerator.populateWeekAdvice({
+          week: draft.week,
+          allergyKeywords: savedSettings.allergyKeywords,
+          dislikeKeywords: savedSettings.dislikeKeywords,
+          likedKeywords: savedSettings.likedKeywords,
+        });
+        if (isSuperseded()) {
+          return { superseded: true, updatedWeeks, updatedDrafts };
+        }
+        const applied = draftStore.updateDraftWeek(
+          draft.id,
+          enriched.week,
+          clock(),
+          snapshotJson,
+        );
+        if (applied) {
+          updatedDrafts += 1;
+          latestSyncStatus = {
+            ...latestSyncStatus,
+            updatedDrafts,
+          };
+        } else {
+          failures.push(`草稿 ${draft.targetWeekStart} 在重算期间已被修改或发布，已跳过覆盖`);
+        }
+      } catch (err) {
+        failures.push(err instanceof Error ? err.message : '草稿 AI 同步失败');
+      }
+    }
+
+    const warning =
+      failures.length > 0
+        ? `饮食档案已保存，但部分食谱 AI 重算未能完成（${failures[0]}），可在食谱页点击「重算回家建议」补齐。`
+        : undefined;
+
+    if (runId === activeSyncRunId) {
+      latestSyncStatus = {
+        running: false,
+        updatedWeeks,
+        updatedDrafts,
+        warning: warning ?? null,
+        completedAt: new Date(clock()).toISOString(),
+      };
+    }
+
+    return { superseded: false, updatedWeeks, updatedDrafts, warning };
+  }
 
   // Sliding-window quota limiter for on-demand AI advice generation (counts every accepted call)
   const adviceQuotaLimiter = new DualLayerRateLimiter({
@@ -357,6 +494,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         familyPassEnabled: security.familyPasscode !== null,
         familyShareUrl,
         weeks: db.listAdminWeeks().map(toAdminWeekResponse),
+        dietarySyncStatus: latestSyncStatus,
       };
       return c.json(response, 200);
     })
@@ -493,8 +631,116 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         );
       }
 
-      db.savePublicSettings(parsed.data, new Date(clock()).toISOString());
-      return c.json({ settings: db.getPublicSettings() }, 200);
+      const nowMs = clock();
+      const nowIso = new Date(nowMs).toISOString();
+      const previousSettings = db.getPublicSettings();
+      const dietaryProfileChanged =
+        buildDietaryProfileKey(previousSettings) !==
+        buildDietaryProfileKey(parsed.data);
+
+      db.savePublicSettings(parsed.data, nowIso);
+      const savedSettings = db.getPublicSettings();
+
+      const dietarySync: DietarySyncSummary = {
+        triggered: false,
+        updatedWeeks: 0,
+        updatedDrafts: 0,
+      };
+
+      if (dietaryProfileChanged) {
+        const aiConfigured =
+          !homeAdviceGenerator.isConfigured ||
+          homeAdviceGenerator.isConfigured();
+
+        if (!aiConfigured) {
+          dietarySync.warning =
+            '饮食档案已保存（字面匹配标签已立即生效）；当前服务器未配置 AI 密钥，语义级烹饪做法分析与回家建议未自动重算。';
+        } else {
+          const ip = extractClientIp(c, security.trustProxy);
+          const limit = adviceQuotaLimiter.check(ip);
+          if (!limit.allowed) {
+            dietarySync.warning =
+              '饮食档案已保存，但 AI 重算触发过于频繁，请稍后手动点击「重算回家建议」。';
+          } else {
+            const shanghaiToday = getShanghaiDateTime(nowMs).dateStr;
+            const allWeeks = db.listWeeks();
+            const activeWeeks = allWeeks.filter(
+              (row) => row.weekEnd >= shanghaiToday,
+            );
+            const targetWeeks = (
+              activeWeeks.length > 0
+                ? activeWeeks
+                : allWeeks.length > 0
+                  ? [allWeeks[allWeeks.length - 1]!]
+                  : []
+            ).filter((row) => row.payload.days.some(dayHasServedDishes));
+
+            const targetDrafts = draftStore
+              .listDrafts(nowMs)
+              .filter((draft) => draft.week.days.some(dayHasServedDishes));
+
+            if (targetWeeks.length > 0 || targetDrafts.length > 0) {
+              dietarySync.triggered = true;
+              activeSyncRunId += 1;
+              const runId = activeSyncRunId;
+              latestSyncStatus = {
+                running: true,
+                updatedWeeks: 0,
+                updatedDrafts: 0,
+                warning: null,
+                completedAt: null,
+              };
+
+              const jobPromise = runDietarySyncLoop({
+                runId,
+                savedSettings,
+                ip,
+                targetWeeks,
+                targetDrafts,
+              });
+              const tracked = jobPromise.then(
+                () => undefined,
+                () => undefined,
+              );
+              activeSyncPromise = tracked;
+              void tracked.finally(() => {
+                if (activeSyncPromise === tracked) {
+                  activeSyncPromise = null;
+                }
+              });
+
+              let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+              const outcome = await Promise.race([
+                jobPromise.then((res) => ({ kind: 'done' as const, res })),
+                new Promise<{ kind: 'background' }>((resolve) => {
+                  budgetTimer = setTimeout(
+                    () => resolve({ kind: 'background' }),
+                    inlineSyncBudgetMs,
+                  );
+                }),
+              ]).finally(() => {
+                if (budgetTimer !== undefined) {
+                  clearTimeout(budgetTimer);
+                }
+              });
+
+              if (outcome.kind === 'done') {
+                dietarySync.updatedWeeks = outcome.res.updatedWeeks;
+                dietarySync.updatedDrafts = outcome.res.updatedDrafts;
+                if (outcome.res.warning) {
+                  dietarySync.warning = outcome.res.warning;
+                }
+              } else {
+                dietarySync.background = true;
+                dietarySync.updatedWeeks = latestSyncStatus.updatedWeeks;
+                dietarySync.updatedDrafts = latestSyncStatus.updatedDrafts;
+              }
+            }
+          }
+        }
+      }
+
+      return c.json({ settings: savedSettings, dietarySync }, 200);
     })
     .put('/api/admin/push-settings', async (c) => {
       let rawBody: unknown;
@@ -582,6 +828,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
           week: parsed.data.week,
           allergyKeywords: publicSettings.allergyKeywords,
           dislikeKeywords: publicSettings.dislikeKeywords,
+          likedKeywords: publicSettings.likedKeywords,
         });
         return c.json(
           {
@@ -615,5 +862,8 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
   return {
     routes,
     isAdminAuthenticated,
+    cancelBackgroundTasks: () => {
+      activeSyncRunId += 1;
+    },
   };
 }

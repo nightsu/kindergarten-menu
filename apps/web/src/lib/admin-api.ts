@@ -4,6 +4,7 @@ import {
   AdminSessionResponseSchema,
   AdminWeekPublishResponseSchema,
   AdminWeekResponseSchema,
+  DietarySyncSummarySchema,
   MenuDraftResponseSchema,
   MenuWeekSchema,
   PublicSettingsSchema,
@@ -14,6 +15,7 @@ import {
   type AdminSessionResponse,
   type AdminWeekPublishResponse,
   type AdminWeekResponse,
+  type DietarySyncSummary,
   type MenuDraftResponse,
   type MenuWeek,
   type PublicSettings,
@@ -174,9 +176,10 @@ export async function rollbackAdminWeek(
   return AdminWeekResponseSchema.parse(await res.json());
 }
 
-export async function saveAdminSettings(
-  settings: PublicSettings,
-): Promise<PublicSettings> {
+export async function saveAdminSettings(settings: PublicSettings): Promise<{
+  settings: PublicSettings;
+  dietarySync: DietarySyncSummary;
+}> {
   const res = await fetch('/api/admin/settings', {
     method: 'PUT',
     credentials: 'same-origin',
@@ -189,8 +192,16 @@ export async function saveAdminSettings(
   if (!res.ok) {
     throw await parseError(res, '保存站点设置失败');
   }
-  const data = (await res.json()) as { settings: unknown };
-  return PublicSettingsSchema.parse(data.settings);
+  const data = (await res.json()) as {
+    settings: unknown;
+    dietarySync?: unknown;
+  };
+  return {
+    settings: PublicSettingsSchema.parse(data.settings),
+    dietarySync: data.dietarySync
+      ? DietarySyncSummarySchema.parse(data.dietarySync)
+      : { triggered: false, updatedWeeks: 0, updatedDrafts: 0 },
+  };
 }
 
 export async function fetchAdminDrafts(): Promise<AdminDraftsListResponse> {

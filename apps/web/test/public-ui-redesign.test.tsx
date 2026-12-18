@@ -103,7 +103,7 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(html).toContain('今');
   });
 
-  it('renders MealCard with Plan A dish category chips, allergy vs dislike badges, and compact unserved dinner strip', () => {
+  it('renders MealCard with Plan A dish category chips, Plan 1 preference pills (Heart/Frown/ShieldAlert), and compact unserved dinner strip', () => {
     const lunchHtml = renderToString(
       <MealCard
         slot="lunch"
@@ -115,7 +115,14 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
             note: null,
             truncated: false,
           },
+          {
+            name: '番茄煎荷包蛋',
+            allergyAlt: null,
+            note: null,
+            truncated: false,
+          },
         ]}
+        likedKeywords={['煎荷包蛋']}
         allergyKeywords={['鳕鱼']}
         dislikeKeywords={['菠萝']}
         isActiveSlot
@@ -124,10 +131,17 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(lunchHtml).toContain('data-slot="lunch"');
     expect(lunchHtml).toContain('data-category="meat"');
     expect(lunchHtml).toContain('data-category="seafood"');
+    expect(lunchHtml).toContain('data-category="egg_soy"');
     expect(lunchHtml).toContain('正餐主食');
     expect(lunchHtml).toContain('当前餐次');
-    expect(lunchHtml).toContain('过敏预警 · 含「鳕鱼」');
-    expect(lunchHtml).toContain('不爱吃 · 含「菠萝」');
+    expect(lunchHtml).toContain('过敏 · 鳕鱼');
+    expect(lunchHtml).toContain('lucide-shield-alert');
+    expect(lunchHtml).toContain('不爱吃');
+    expect(lunchHtml).toContain('不爱吃（菠萝）');
+    expect(lunchHtml).toContain('lucide-frown');
+    expect(lunchHtml).toContain('爱吃');
+    expect(lunchHtml).toContain('爱吃（煎荷包蛋）');
+    expect(lunchHtml).toContain('lucide-heart');
     expect(lunchHtml).toContain('过敏替代：番茄炒肉丝');
 
     const breakfastHtml = renderToString(

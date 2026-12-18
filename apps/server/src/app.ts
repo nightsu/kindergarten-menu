@@ -42,6 +42,7 @@ export interface CreateAppOptions {
   homeAdviceGenerator?: HomeAdviceGeneratorPort;
   pushSender?: PushSenderPort;
   enableScheduler?: boolean;
+  inlineSyncBudgetMs?: number;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -120,6 +121,7 @@ export function createApp(options: CreateAppOptions = {}) {
     pushEngine,
     clock,
     loginFailureDelayMs,
+    inlineSyncBudgetMs: options.inlineSyncBudgetMs,
   });
 
   const publicRoutes = createPublicRoutes({
@@ -161,6 +163,7 @@ export function createApp(options: CreateAppOptions = {}) {
     db,
     pushEngine,
     close: () => {
+      adminModule.cancelBackgroundTasks();
       pushEngine.stopScheduler();
       db.close();
     },

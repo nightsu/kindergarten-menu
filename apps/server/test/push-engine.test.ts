@@ -638,6 +638,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
           siteTitle: '卡布<script>alert(1)</script>',
           hideSchoolName: true,
           cutoffHour: 16,
+          likedKeywords: [],
           allergyKeywords: [],
           dislikeKeywords: ['菠萝'],
         },
@@ -819,6 +820,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
           siteTitle: '宝宝每日食谱',
           hideSchoolName: true,
           cutoffHour: 16,
+          likedKeywords: ['红豆沙包'],
           allergyKeywords: ['菠萝'],
           dislikeKeywords: ['花卷'],
         },
@@ -832,6 +834,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.barkCalls[0]!.title).toContain('🚨 含过敏「菠萝」');
       expect(sender.barkCalls[0]!.title).toContain('今日（周二）在园食谱与回家建议');
+      expect(sender.barkCalls[0]!.body).toContain('❤️ 宝宝爱吃：含「红豆沙包」（干饭开心日）');
+      expect(sender.barkCalls[0]!.body).toContain('❤️红豆沙包');
+      expect(sender.wxCalls[0]!.content).toContain('❤️红豆沙包');
       expect(sender.barkCalls[0]!.body).toContain('🏠 今晚回家备餐建议');
       expect(sender.barkCalls[0]!.body).toContain('📋 今日在园五餐明细');
 

@@ -771,6 +771,7 @@ describe('Seam 2: @kabu-menu/server admin auth, CSRF, revisions, settings & Fami
         siteTitle: '卡布每日食谱',
         hideSchoolName: false,
         cutoffHour: 17,
+        likedKeywords: [],
         allergyKeywords: [],
         dislikeKeywords: ['菠萝', '苦瓜'],
       });

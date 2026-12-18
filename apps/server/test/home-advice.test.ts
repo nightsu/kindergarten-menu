@@ -2,7 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MenuWeekSchema, type HomeAdvice, type MenuWeek } from '@kabu-menu/shared';
+import {
+  MenuWeekSchema,
+  buildDietaryProfileKey,
+  dayHasServedDishes,
+  type HomeAdvice,
+  type MenuWeek,
+} from '@kabu-menu/shared';
 import {
   OpenAICompatibleHomeAdviceGenerator,
   type AdviceCompletionRequest,
@@ -115,6 +121,7 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
       days: {
         '2026-12-14': SAMPLE_ADVICE,
       },
+      dishAlerts: {},
     });
 
     // Scenario 1: Primary fails once with invalid JSON, succeeds on retry
@@ -180,6 +187,7 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
             avoidOrLess: SAMPLE_ADVICE.avoidOrLess,
           },
         },
+        dishAlerts: {},
       });
     });
     const derivativeGenerator = new OpenAICompatibleHomeAdviceGenerator(
@@ -503,6 +511,498 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
       expect(rateLimited.status).toBe(429);
       expect(rateLimited.headers.get('Retry-After')).toBeTruthy();
       expect(populateSpy).toHaveBeenCalledTimes(20);
+    } finally {
+      close();
+    }
+  });
+
+  it('stamps sparse dishAlerts + profileHash on served dishes and injects likedKeywords into HomeAdviceGenerator', async () => {
+    const week = makeWeekWithServedAndEmptyDays();
+    week.days[0]!.meals.breakfast = [
+      { name: '清水鹌鹑蛋', allergyAlt: null, note: null, truncated: false },
+      { name: '番茄煎荷包蛋', allergyAlt: null, note: null, truncated: false },
+    ];
+
+    const calls: AdviceCompletionRequest[] = [];
+    const gen = vi.fn(async (req: AdviceCompletionRequest) => {
+      calls.push(req);
+      return JSON.stringify({
+        days: {
+          '2026-12-14': SAMPLE_ADVICE,
+        },
+        dishAlerts: {
+          '2026-12-14:breakfast:0': {
+            dislikeHits: ['清水蛋'],
+          },
+          '2026-12-14:breakfast:1': {
+            likedHits: ['煎鸡蛋'],
+          },
+        },
+      });
+    });
+
+    const generator = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'primaryAdvice',
+          apiKey: 'sk-primary',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-flash',
+        },
+        fallback: null,
+      },
+      gen,
+    );
+
+    const profile = {
+      allergyKeywords: ['芒果'],
+      dislikeKeywords: ['清水蛋'],
+      likedKeywords: ['煎鸡蛋'],
+    };
+    const result = await generator.populateWeekAdvice({
+      week,
+      ...profile,
+    });
+
+    const expectedHash = buildDietaryProfileKey(profile);
+    expect(calls[0]?.userPrompt).toContain('煎鸡蛋');
+    expect(calls[0]?.userPrompt).toContain('[2026-12-14:breakfast:0] 清水鹌鹑蛋');
+    expect(result.week.days[0]?.meals.breakfast?.[0]?.dietaryFlags).toEqual({
+      likedHits: [],
+      dislikeHits: ['清水蛋'],
+      allergyHits: [],
+      altLikedHits: [],
+      altDislikeHits: [],
+      altAllergyHits: [],
+      profileHash: expectedHash,
+    });
+    expect(result.week.days[0]?.meals.breakfast?.[1]?.dietaryFlags).toEqual({
+      likedHits: ['煎鸡蛋'],
+      dislikeHits: [],
+      allergyHits: [],
+      altLikedHits: [],
+      altDislikeHits: [],
+      altAllergyHits: [],
+      profileHash: expectedHash,
+    });
+    // Unlisted served dish still receives empty flags stamped with profileHash
+    expect(result.week.days[0]?.meals.morning_snack?.[0]?.dietaryFlags).toEqual({
+      likedHits: [],
+      dislikeHits: [],
+      allergyHits: [],
+      altLikedHits: [],
+      altDislikeHits: [],
+      altAllergyHits: [],
+      profileHash: expectedHash,
+    });
+  });
+
+  it('auto-syncs active/future weeks and active drafts on PUT /api/admin/settings dietary change, skips old weeks, skips non-dietary updates, and degrades gracefully on AI error', async () => {
+    const dir = makeTempDir();
+    const nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+    const syncedWeeks: string[] = [];
+    let shouldFailAi = false;
+
+    const populateSpy = vi.fn(
+      async ({
+        week,
+        allergyKeywords,
+        dislikeKeywords,
+        likedKeywords,
+      }: {
+        week: MenuWeek;
+        allergyKeywords?: readonly string[];
+        dislikeKeywords: readonly string[];
+        likedKeywords?: readonly string[];
+      }) => {
+        if (shouldFailAi) {
+          throw new Error('Upstream AI timeout');
+        }
+        syncedWeeks.push(week.weekStart);
+        const profileHash = buildDietaryProfileKey({
+          allergyKeywords,
+          dislikeKeywords,
+          likedKeywords,
+        });
+        return {
+          week: {
+            ...week,
+            days: week.days.map((d) => ({
+              ...d,
+              homeAdvice: SAMPLE_ADVICE,
+              meals: {
+                ...d.meals,
+                breakfast:
+                  d.meals.breakfast?.map((item) => ({
+                    ...item,
+                    dietaryFlags: {
+                      likedHits: likedKeywords?.length ? [likedKeywords[0]!] : [],
+                      dislikeHits: [],
+                      allergyHits: [],
+                      altLikedHits: [],
+                      altDislikeHits: [],
+                      altAllergyHits: [],
+                      profileHash,
+                    },
+                  })) ?? null,
+              },
+            })),
+          },
+          modelUsed: 'deepseek-flash',
+          retried: false,
+          usedFallback: false,
+        };
+      },
+    );
+
+    const { app, db, close } = createApp({
+      dbPath: path.join(dir, 'settings-sync.db'),
+      uploadsDir: path.join(dir, 'uploads-s'),
+      draftsDir: path.join(dir, 'drafts-s'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => nowMs,
+      visionParser: {
+        isConfigured: () => true,
+        parseMenuImage: async () => ({
+          week: {
+            ...makeWeekWithServedAndEmptyDays(),
+            weekStart: '2026-12-21',
+            weekEnd: '2026-12-21',
+            days: [
+              {
+                ...makeWeekWithServedAndEmptyDays().days[0]!,
+                date: '2026-12-21',
+                weekday: 1,
+              },
+            ],
+          },
+          modelUsed: 'deepseek-flash',
+          retried: false,
+          usedFallback: false,
+        }),
+      },
+      homeAdviceGenerator: {
+        isConfigured: () => true,
+        populateWeekAdvice: populateSpy,
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      },
+    });
+
+    try {
+      // Seed an old historical week (weekEnd 2026-12-08 < today 2026-12-16) and current week (weekEnd 2026-12-18 >= today)
+      const oldWeek: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-07',
+        weekEnd: '2026-12-08',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-07',
+            weekday: 1,
+          },
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-08',
+            weekday: 2,
+          },
+        ],
+      };
+      const activeWeek: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-18',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-14',
+            weekday: 1,
+          },
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-18',
+            weekday: 5,
+          },
+        ],
+      };
+      db.upsertWeek(oldWeek, null, new Date(nowMs).toISOString());
+      db.upsertWeek(activeWeek, null, new Date(nowMs).toISOString());
+
+      const cookie = await loginAsAdmin(app);
+      const writeHeaders = {
+        Cookie: cookie,
+        'X-Admin-Request': '1',
+        'Content-Type': 'application/json',
+      };
+
+      // Create an active draft (2026-12-21) via parse endpoint
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([Buffer.from(FAKE_JPEG_BYTES)], { type: 'image/jpeg' }),
+        'next-week.jpg',
+      );
+      form.append('weekStart', '2026-12-21');
+      const parseRes = await app.request('/api/admin/drafts/parse', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        body: form,
+      });
+      expect(parseRes.status).toBe(201);
+      populateSpy.mockClear();
+      syncedWeeks.length = 0;
+
+      // 1. Updating only siteTitle / cutoffHour must NOT trigger AI sync
+      const currentSettings = db.getPublicSettings();
+      const nonDietaryRes = await app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          ...currentSettings,
+          siteTitle: '宝宝每日食谱 · 新标题',
+          cutoffHour: 17,
+        }),
+      });
+      expect(nonDietaryRes.status).toBe(200);
+      const nonDietaryBody = (await nonDietaryRes.json()) as {
+        dietarySync: { triggered: boolean; updatedWeeks: number; updatedDrafts: number };
+      };
+      expect(nonDietaryBody.dietarySync).toEqual({
+        triggered: false,
+        updatedWeeks: 0,
+        updatedDrafts: 0,
+      });
+      expect(populateSpy).not.toHaveBeenCalled();
+
+      // 2. Updating dietary keywords syncs current week + active draft, skips old historical week, preserves revision=1
+      const dietaryRes = await app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          ...currentSettings,
+          siteTitle: '宝宝每日食谱 · 新标题',
+          cutoffHour: 17,
+          likedKeywords: ['煎鸡蛋'],
+          dislikeKeywords: ['清水蛋'],
+          allergyKeywords: ['芒果'],
+        }),
+      });
+      expect(dietaryRes.status).toBe(200);
+      const dietaryBody = (await dietaryRes.json()) as {
+        settings: { likedKeywords: string[] };
+        dietarySync: {
+          triggered: boolean;
+          updatedWeeks: number;
+          updatedDrafts: number;
+          warning?: string;
+        };
+      };
+      expect(dietaryBody.settings.likedKeywords).toEqual(['煎鸡蛋']);
+      expect(dietaryBody.dietarySync).toEqual({
+        triggered: true,
+        updatedWeeks: 1,
+        updatedDrafts: 1,
+      });
+      expect(syncedWeeks).toEqual(['2026-12-14', '2026-12-21']);
+      expect(syncedWeeks).not.toContain('2026-12-07');
+
+      const refreshedActive = db.getAdminWeek('2026-12-14');
+      expect(refreshedActive?.revision).toBe(1);
+      expect(
+        refreshedActive?.payload.days[0]?.meals.breakfast?.[0]?.dietaryFlags
+          ?.likedHits,
+      ).toEqual(['煎鸡蛋']);
+
+      // 3. AI failure during settings save still returns HTTP 200 with saved settings + warning
+      shouldFailAi = true;
+      const failRes = await app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          ...currentSettings,
+          likedKeywords: ['清蒸虾'],
+          dislikeKeywords: ['清水蛋'],
+          allergyKeywords: ['芒果'],
+        }),
+      });
+      expect(failRes.status).toBe(200);
+      const failBody = (await failRes.json()) as {
+        settings: { likedKeywords: string[] };
+        dietarySync: {
+          triggered: boolean;
+          updatedWeeks: number;
+          updatedDrafts: number;
+          warning?: string;
+        };
+      };
+      expect(failBody.settings.likedKeywords).toEqual(['清蒸虾']);
+      expect(failBody.dietarySync.triggered).toBe(true);
+      expect(failBody.dietarySync.warning).toContain('Upstream AI timeout');
+    } finally {
+      close();
+    }
+  });
+
+  it('guards against lost updates when a week is edited mid-sync and switches cleanly to background mode when inline budget is exceeded', async () => {
+    const dir = makeTempDir();
+    let nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+    let releaseAi!: () => void;
+    const aiStarted = new Promise<void>((resolve) => {
+      let notify = resolve;
+      releaseAi = () => {
+        notify();
+      };
+    });
+
+    let gateResolve!: () => void;
+    const aiGate = new Promise<void>((resolve) => {
+      gateResolve = resolve;
+    });
+
+    const { app, db, close } = createApp({
+      dbPath: path.join(dir, 'race-sync.db'),
+      uploadsDir: path.join(dir, 'uploads'),
+      draftsDir: path.join(dir, 'drafts'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      inlineSyncBudgetMs: 15,
+      clock: () => {
+        nowMs += 1000;
+        return nowMs;
+      },
+      homeAdviceGenerator: {
+        isConfigured: () => true,
+        populateWeekAdvice: async ({ week, likedKeywords }) => {
+          releaseAi();
+          await aiGate;
+          return {
+            week: {
+              ...week,
+              days: week.days.map((day) => ({
+                ...day,
+                homeAdvice: dayHasServedDishes(day) ? SAMPLE_ADVICE : null,
+              })),
+            },
+            modelUsed: `mock-${(likedKeywords ?? []).join(',')}`,
+            retried: false,
+            usedFallback: false,
+          };
+        },
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      },
+    });
+
+    try {
+      const baseWeek: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-18',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-14',
+            weekday: 1,
+          },
+          {
+            ...makeWeekWithServedAndEmptyDays().days[0]!,
+            date: '2026-12-18',
+            weekday: 5,
+          },
+        ],
+      };
+      db.upsertWeek(baseWeek, null, new Date(nowMs).toISOString());
+
+      const cookie = await loginAsAdmin(app);
+      const writeHeaders = {
+        Cookie: cookie,
+        'X-Admin-Request': '1',
+        'Content-Type': 'application/json',
+      };
+
+      // Trigger settings save: exceeds 15ms inlineSyncBudgetMs, so returns 200 immediately with background: true
+      const settingsPromise = app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          siteTitle: '宝宝每日食谱',
+          hideSchoolName: true,
+          cutoffHour: 16,
+          likedKeywords: ['煎鸡蛋'],
+          dislikeKeywords: [],
+          allergyKeywords: [],
+        }),
+      });
+
+      await aiStarted;
+      const settingsRes = await settingsPromise;
+      expect(settingsRes.status).toBe(200);
+      const settingsBody = (await settingsRes.json()) as {
+        dietarySync: { triggered: boolean; background?: boolean };
+      };
+      expect(settingsBody.dietarySync.triggered).toBe(true);
+      expect(settingsBody.dietarySync.background).toBe(true);
+
+      // While AI is still running in background, admin edits a dish via PUT /api/admin/weeks/2026-12-14
+      const editedWeek: MenuWeek = {
+        ...baseWeek,
+        days: baseWeek.days.map((d, idx) =>
+          idx === 0
+            ? {
+                ...d,
+                meals: {
+                  ...d.meals,
+                  breakfast: [
+                    {
+                      name: '管理员并发手改新菜名',
+                      allergyAlt: null,
+                      note: null,
+                      truncated: false,
+                    },
+                  ],
+                },
+              }
+            : d,
+        ),
+      };
+      const concurrentEditRes = await app.request('/api/admin/weeks/2026-12-14', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify(editedWeek),
+      });
+      expect(concurrentEditRes.status).toBe(200);
+
+      // Now release background AI completion -> optimistic guard must NOT overwrite the concurrent edit!
+      gateResolve();
+      await new Promise((r) => setTimeout(r, 30));
+
+      const afterWeek = db.getAdminWeek('2026-12-14');
+      expect(afterWeek?.revision).toBe(2);
+      expect(afterWeek?.payload.days[0]?.meals.breakfast?.[0]?.name).toBe(
+        '管理员并发手改新菜名',
+      );
+
+      const bootRes = await app.request('/api/admin/bootstrap', {
+        headers: { Cookie: cookie },
+      });
+      const bootBody = (await bootRes.json()) as {
+        dietarySyncStatus?: { running: boolean; warning: string | null };
+      };
+      expect(bootBody.dietarySyncStatus?.running).toBe(false);
+      expect(bootBody.dietarySyncStatus?.warning).toContain('已被修改');
     } finally {
       close();
     }

@@ -193,6 +193,16 @@ export class DraftStore {
     return resolveSafeFileInDir(this.draftsDir, record.imageFilename);
   }
 
+  updateDraftWeek(
+    id: string,
+    week: MenuWeek,
+    nowMs: number,
+    expectedWeekJson?: string,
+  ): boolean {
+    this.purgeExpiredDrafts(nowMs);
+    return this.menuDb.updateDraftWeek(id, week, expectedWeekJson);
+  }
+
   deleteDraft(id: string, nowMs: number): boolean {
     const existing = this.getDraft(id, nowMs);
     if (!existing) {

@@ -6,6 +6,8 @@ import {
   Drumstick,
   Egg,
   Fish,
+  Frown,
+  Heart,
   LeafyGreen,
   Milk,
   Moon,
@@ -32,6 +34,7 @@ import styles from './MealCard.module.css';
 interface MealCardProps {
   slot: MealSlot;
   dishes: readonly DishItem[] | null;
+  likedKeywords?: readonly string[];
   allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
   isActiveSlot: boolean;
@@ -86,6 +89,7 @@ const SLOT_STYLE_CLASS: Record<MealSlot, string> = {
 export function MealCard({
   slot,
   dishes,
+  likedKeywords = [],
   allergyKeywords = [],
   dislikeKeywords,
   isActiveSlot,
@@ -156,9 +160,19 @@ export function MealCard({
           const dietary = matchDietaryProfile(dish, {
             allergyKeywords,
             dislikeKeywords,
+            likedKeywords,
           });
-          const allergyText = dietary.allergy.matchedKeywords.join('、');
+          const rawAllergyText = dietary.allergy.matchedKeywords.join('、');
+          const allergyText =
+            rawAllergyText.length > 12
+              ? `${rawAllergyText.slice(0, 11)}…`
+              : rawAllergyText;
           const dislikeText = dietary.dislike.matchedKeywords.join('、');
+          const likedText = dietary.liked.matchedKeywords.join('、');
+          const showAllergy = dietary.allergy.hasMatch;
+          const showDislike = !showAllergy && dietary.dislike.hasMatch;
+          const showLiked = !showAllergy && !showDislike && dietary.liked.hasMatch;
+          const hasPreferencePill = showAllergy || showDislike || showLiked;
           const hasMeta =
             Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
 
@@ -167,9 +181,9 @@ export function MealCard({
               key={`${dish.name}-${idx}`}
               className={[
                 styles.item,
-                dietary.allergy.hasMatch
+                showAllergy
                   ? styles.itemAllergy
-                  : dietary.dislike.hasMatch
+                  : showDislike
                     ? styles.itemAlert
                     : '',
               ]
@@ -196,26 +210,46 @@ export function MealCard({
                   <span className={styles.dishName}>{dish.name}</span>
                 </div>
 
-                {dietary.hasAnyMatch ? (
+                {hasPreferencePill ? (
                   <div className={styles.alertPills}>
-                    {dietary.allergy.hasMatch ? (
+                    {showAllergy ? (
                       <Badge
                         tone="danger"
                         size="md"
                         pill
                         icon={<ShieldAlert size={12} strokeWidth={1.85} />}
+                        title={`过敏预警：含「${rawAllergyText}」`}
+                        aria-label={`过敏 · ${rawAllergyText}`}
                       >
-                        {`过敏预警 · 含「${allergyText}」`}
+                        {`过敏 · ${allergyText}`}
                       </Badge>
-                    ) : null}
-                    {dietary.dislike.hasMatch ? (
+                    ) : showDislike ? (
                       <Badge
                         tone="warning"
                         size="md"
                         pill
-                        icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                        icon={<Frown size={12} strokeWidth={1.85} />}
+                        title={`不爱吃：命中「${dislikeText}」`}
+                        aria-label={`不爱吃（${dislikeText}）`}
                       >
-                        {`不爱吃 · 含「${dislikeText}」`}
+                        不爱吃
+                      </Badge>
+                    ) : showLiked ? (
+                      <Badge
+                        color="rose"
+                        size="md"
+                        pill
+                        icon={
+                          <Heart
+                            size={11}
+                            strokeWidth={2}
+                            fill="currentColor"
+                          />
+                        }
+                        title={`宝宝爱吃：命中「${likedText}」`}
+                        aria-label={`爱吃（${likedText}）`}
+                      >
+                        爱吃
                       </Badge>
                     ) : null}
                   </div>
@@ -224,16 +258,19 @@ export function MealCard({
 
               {dietary.allergy.matchedInName &&
               dish.allergyAlt &&
-              !dietary.allergy.matchedInAlt ? (
+              !dietary.allergy.matchedInAlt &&
+              !dietary.dislike.matchedInAlt ? (
                 <p className={styles.altHintDanger}>
                   原菜含过敏食材「{allergyText}」，请提醒老师更换过敏替代：
                   {dish.allergyAlt}
                 </p>
-              ) : dietary.dislike.matchedInName &&
+              ) : !showAllergy &&
+                dietary.dislike.matchedInName &&
                 dish.allergyAlt &&
-                !dietary.dislike.matchedInAlt ? (
+                !dietary.dislike.matchedInAlt &&
+                !dietary.allergy.matchedInAlt ? (
                 <p className={styles.altHint}>
-                  原菜含「{dislikeText}」，可选过敏替代：{dish.allergyAlt}
+                  原菜命中不爱吃「{dislikeText}」，可选替代菜：{dish.allergyAlt}
                 </p>
               ) : null}
 

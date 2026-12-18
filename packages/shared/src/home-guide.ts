@@ -101,21 +101,29 @@ function textMatchesDislikes(
 
 function normalizeDietaryInput(
   dietary: readonly string[] | DietaryProfileInput,
-): { allergyKeywords: string[]; dislikeKeywords: string[]; expandedAvoidList: string[] } {
+): {
+  allergyKeywords: string[];
+  dislikeKeywords: string[];
+  likedKeywords: string[];
+  expandedAvoidList: string[];
+} {
   if (Array.isArray(dietary)) {
     const dislikes = [...dietary];
     return {
       allergyKeywords: [],
       dislikeKeywords: dislikes,
+      likedKeywords: [],
       expandedAvoidList: dislikes,
     };
   }
   const profile = dietary as DietaryProfileInput;
   const allergies = [...(profile.allergyKeywords ?? [])];
   const dislikes = [...(profile.dislikeKeywords ?? [])];
+  const liked = [...(profile.likedKeywords ?? [])];
   return {
     allergyKeywords: allergies,
     dislikeKeywords: dislikes,
+    likedKeywords: liked,
     expandedAvoidList: [
       ...expandAllergyKeywordsWithDerivatives(allergies),
       ...dislikes,
@@ -149,7 +157,7 @@ export function resolveDayHomeGuide(
     };
   }
 
-  const { allergyKeywords, dislikeKeywords, expandedAvoidList } =
+  const { allergyKeywords, dislikeKeywords, likedKeywords, expandedAvoidList } =
     normalizeDietaryInput(dietaryKeywords);
 
   const mainMeals: string[] = [];
@@ -165,10 +173,15 @@ export function resolveDayHomeGuide(
       if ((slot === 'lunch' || slot === 'dinner') && dish.name.trim()) {
         mainMeals.push(dish.name.trim());
       }
-      if (allergyKeywords.length > 0 || dislikeKeywords.length > 0) {
+      if (
+        allergyKeywords.length > 0 ||
+        dislikeKeywords.length > 0 ||
+        likedKeywords.length > 0
+      ) {
         const match = matchDietaryProfile(dish, {
           allergyKeywords,
           dislikeKeywords,
+          likedKeywords,
         });
         const hasSafeAlt =
           Boolean(dish.allergyAlt) &&
@@ -200,6 +213,10 @@ export function resolveDayHomeGuide(
   const safeCandidates = FALLBACK_SHOULD_EAT_CANDIDATES.filter(
     (line) => !textMatchesDislikes(line, expandedAvoidList),
   );
+  const safeLikedSample = likedKeywords
+    .filter((kw) => !textMatchesDislikes(kw, expandedAvoidList))
+    .slice(0, 2)
+    .join('、');
 
   const shouldEat: string[] = [];
   let summary = `当日在园共供应 ${servedDishes.length} 道菜品，暂未生成 AI 营养解读，可先参考已吃主菜做晚餐避重搭配。`;
@@ -208,12 +225,18 @@ export function resolveDayHomeGuide(
     const hitText = Array.from(mainHitAllergies).join('、');
     summary = `当日在园餐食含过敏预警食材「${hitText}」，宝宝在园可能少吃或换餐，放学建议及时垫肚子并在晚餐补足优质蛋白。`;
     shouldEat.push(
-      '放学后可先准备易消化安全加餐垫肚子，晚餐注意补足避开过敏原的优质蛋白',
+      safeLikedSample
+        ? `放学可先安全垫肚子，晚餐可优先安排宝宝爱吃的「${safeLikedSample}」补足营养`
+        : '放学后可先准备易消化安全加餐垫肚子，晚餐注意补足避开过敏原的优质蛋白',
     );
   } else if (mainHitDislikes.size > 0) {
     const hitText = Array.from(mainHitDislikes).join('、');
     summary = `当日在园正餐含宝宝不爱吃的「${hitText}」，在园可能吃得偏少，放学建议适当加餐并在晚餐补充蛋白质。`;
-    shouldEat.push('放学可适当加餐垫饥，晚餐补充宝宝爱吃的优质蛋白菜肴');
+    shouldEat.push(
+      safeLikedSample
+        ? `放学可适当加餐垫饥，晚餐可优先安排宝宝爱吃的「${safeLikedSample}」补足营养`
+        : '放学可适当加餐垫饥，晚餐补充宝宝爱吃的优质蛋白菜肴',
+    );
   }
 
   for (const item of safeCandidates) {

@@ -4,6 +4,7 @@ import {
   inferMondayFromHeaderDateText,
 } from '../src/calendar.js';
 import {
+  DishDietaryFlagsSchema,
   DishItemSchema,
   HomeAdviceSchema,
   MenuDaySchema,
@@ -320,7 +321,7 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     expect(resolveDayHomeGuide(emptyDay)).toBeNull();
   });
 
-  it('defaults allergyKeywords in PublicSettingsSchema and 20:00/09:00/19:00 in PushSettingsSchema', () => {
+  it('defaults allergyKeywords and likedKeywords in PublicSettingsSchema, supports 36-char tags, and keeps DishDietaryFlags backward compatible', () => {
     const pub = PublicSettingsSchema.parse({
       siteTitle: '宝宝食谱',
       hideSchoolName: true,
@@ -328,6 +329,49 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
       dislikeKeywords: ['菠萝'],
     });
     expect(pub.allergyKeywords).toEqual([]);
+    expect(pub.likedKeywords).toEqual([]);
+
+    const longTag = '番茄煎荷包蛋或者清蒸鲈鱼不要放太多葱姜蒜'.slice(0, 36);
+    expect(
+      PublicSettingsSchema.safeParse({
+        siteTitle: '宝宝食谱',
+        hideSchoolName: true,
+        cutoffHour: 16,
+        likedKeywords: [longTag],
+        dislikeKeywords: ['清水蛋'],
+        allergyKeywords: ['牛奶'],
+      }).success,
+    ).toBe(true);
+    expect(
+      PublicSettingsSchema.safeParse({
+        siteTitle: '宝宝食谱',
+        hideSchoolName: true,
+        cutoffHour: 16,
+        likedKeywords: ['字'.repeat(37)],
+        dislikeKeywords: [],
+      }).success,
+    ).toBe(false);
+
+    // Legacy DishItem without dietaryFlags remains valid
+    const legacyDish = DishItemSchema.parse({
+      name: '清蒸鳕鱼',
+      allergyAlt: null,
+      note: null,
+    });
+    expect(legacyDish.dietaryFlags).toBeUndefined();
+
+    // DishItem with DishDietaryFlags parses cleanly
+    const flaggedDish = DishItemSchema.parse({
+      name: '清水鹌鹑蛋',
+      allergyAlt: null,
+      note: null,
+      dietaryFlags: DishDietaryFlagsSchema.parse({
+        dislikeHits: ['清水蛋'],
+        profileHash: 'a:|d:清水蛋|l:煎鸡蛋',
+      }),
+    });
+    expect(flaggedDish.dietaryFlags?.dislikeHits).toEqual(['清水蛋']);
+    expect(flaggedDish.dietaryFlags?.likedHits).toEqual([]);
 
     const push = PushSettingsSchema.parse({});
     expect(push.dailyPushTime).toBe('20:00');

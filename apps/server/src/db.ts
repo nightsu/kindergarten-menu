@@ -21,6 +21,7 @@ export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   siteTitle: '宝宝每日食谱',
   hideSchoolName: true,
   cutoffHour: 16,
+  likedKeywords: [],
   allergyKeywords: [],
   dislikeKeywords: ['菠萝', '凤梨'],
 };
@@ -561,6 +562,34 @@ export class MenuDatabase {
     return row ? this.parseDraftRow(row) : null;
   }
 
+  updateDraftWeek(
+    id: string,
+    week: MenuWeek,
+    expectedWeekJson?: string,
+  ): boolean {
+    const validated = MenuWeekSchema.parse(week);
+    const warnings = computeDraftWarnings(validated);
+    if (expectedWeekJson !== undefined) {
+      const current = this.getDraftRow(id);
+      if (!current || JSON.stringify(current.week) !== expectedWeekJson) {
+        return false;
+      }
+    }
+    const result = this.db
+      .prepare(
+        `UPDATE menu_drafts
+         SET target_week_start = ?, payload_json = ?, warnings_json = ?
+         WHERE id = ?`,
+      )
+      .run(
+        validated.weekStart,
+        JSON.stringify(validated),
+        JSON.stringify(warnings),
+        id,
+      );
+    return Number(result.changes) > 0;
+  }
+
   deleteDraftRow(id: string): void {
     this.db.prepare('DELETE FROM menu_drafts WHERE id = ?').run(id);
   }
@@ -678,6 +707,42 @@ export class MenuDatabase {
       throw new Error(`Failed to read back upserted week ${validated.weekStart}`);
     }
     return updated;
+  }
+
+  updateWeekInPlace(
+    week: MenuWeek,
+    updatedAt: string,
+    expected?: { updatedAt: string; revision: number },
+  ): boolean {
+    const validated = MenuWeekSchema.parse(week);
+    const result = expected
+      ? this.db
+          .prepare(
+            `UPDATE weekly_menus
+             SET week_end = ?, payload_json = ?, updated_at = ?
+             WHERE week_start = ? AND updated_at = ? AND revision = ?`,
+          )
+          .run(
+            validated.weekEnd,
+            JSON.stringify(validated),
+            updatedAt,
+            validated.weekStart,
+            expected.updatedAt,
+            expected.revision,
+          )
+      : this.db
+          .prepare(
+            `UPDATE weekly_menus
+             SET week_end = ?, payload_json = ?, updated_at = ?
+             WHERE week_start = ?`,
+          )
+          .run(
+            validated.weekEnd,
+            JSON.stringify(validated),
+            updatedAt,
+            validated.weekStart,
+          );
+    return Number(result.changes) > 0;
   }
 
   rollbackWeek(weekStart: string, rolledBackAt: string): AdminWeeklyMenuRow | null {

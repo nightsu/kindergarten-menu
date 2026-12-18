@@ -11,12 +11,13 @@ import { NumberField } from '@/components/arc/number-field/number-field';
 import { Switch } from '@/components/arc/switch/switch';
 import { TagInput } from '@/components/arc/tag-input/tag-input';
 import { TimePicker } from '@/components/arc/time-picker/time-picker';
-import type {
-  PublicSettings,
-  PushChannelStatus,
-  PushDeliveryLogEntry,
-  PushDispatchResponse,
-  PushSettings,
+import {
+  buildDietaryProfileKey,
+  type PublicSettings,
+  type PushChannelStatus,
+  type PushDeliveryLogEntry,
+  type PushDispatchResponse,
+  type PushSettings,
 } from '@kabu-menu/shared';
 import styles from './AdminPreferencesTab.module.css';
 
@@ -29,7 +30,10 @@ export interface AdminPreferencesTabProps {
   familyShareUrl: string | null;
   testing: boolean;
   lastTestResult: PushDispatchResponse | null;
-  onSaveSettings: (settings: PublicSettings) => Promise<void>;
+  onSaveSettings: (
+    settings: PublicSettings,
+    options?: { hadDietaryChanges?: boolean },
+  ) => Promise<void>;
   onSavePushSettings: (settings: PushSettings) => Promise<void>;
   onSendTestPush: () => Promise<void>;
 }
@@ -61,6 +65,9 @@ export function AdminPreferencesTab({
   onSendTestPush,
 }: AdminPreferencesTabProps) {
   // Dietary & site settings
+  const [likedKeywords, setLikedKeywords] = useState<string[]>([
+    ...settings.likedKeywords,
+  ]);
   const [allergyKeywords, setAllergyKeywords] = useState<string[]>([
     ...settings.allergyKeywords,
   ]);
@@ -99,6 +106,7 @@ export function AdminPreferencesTab({
   );
 
   useEffect(() => {
+    setLikedKeywords([...settings.likedKeywords]);
     setAllergyKeywords([...settings.allergyKeywords]);
     setDislikeKeywords([...settings.dislikeKeywords]);
     setSiteTitle(settings.siteTitle);
@@ -125,7 +133,7 @@ export function AdminPreferencesTab({
     const seen = new Set<string>();
     const out: string[] = [];
     for (const raw of items) {
-      const trimmed = raw.trim().slice(0, 20);
+      const trimmed = raw.trim().slice(0, 36);
       if (!trimmed) continue;
       const lower = trimmed.toLowerCase();
       if (excludeLowerSet?.has(lower) || seen.has(lower)) continue;
@@ -136,18 +144,44 @@ export function AdminPreferencesTab({
     return out;
   };
 
-  const performSaveSettings = async () => {
+  const cleanDraftProfile = () => {
     const cleanAllergies = sanitizeKeywordList(allergyKeywords);
     const allergySet = new Set(cleanAllergies.map((k) => k.toLowerCase()));
     const cleanDislikes = sanitizeKeywordList(dislikeKeywords, allergySet);
+    const negativeSet = new Set([
+      ...allergySet,
+      ...cleanDislikes.map((k) => k.toLowerCase()),
+    ]);
+    const cleanLiked = sanitizeKeywordList(likedKeywords, negativeSet);
+    return { cleanAllergies, cleanDislikes, cleanLiked };
+  };
 
-    await onSaveSettings({
-      siteTitle: siteTitle.trim() || '宝宝每日食谱',
-      hideSchoolName,
-      cutoffHour: Math.max(0, Math.min(23, Math.trunc(cutoffHour))),
-      allergyKeywords: cleanAllergies,
-      dislikeKeywords: cleanDislikes,
-    });
+  const hasDietaryChanges = (() => {
+    const { cleanAllergies, cleanDislikes, cleanLiked } = cleanDraftProfile();
+    return (
+      buildDietaryProfileKey({
+        allergyKeywords: cleanAllergies,
+        dislikeKeywords: cleanDislikes,
+        likedKeywords: cleanLiked,
+      }) !== buildDietaryProfileKey(settings)
+    );
+  })();
+
+  const performSaveSettings = async () => {
+    const { cleanAllergies, cleanDislikes, cleanLiked } = cleanDraftProfile();
+    const hadDietaryChanges = hasDietaryChanges;
+
+    await onSaveSettings(
+      {
+        siteTitle: siteTitle.trim() || '宝宝每日食谱',
+        hideSchoolName,
+        cutoffHour: Math.max(0, Math.min(23, Math.trunc(cutoffHour))),
+        likedKeywords: cleanLiked,
+        allergyKeywords: cleanAllergies,
+        dislikeKeywords: cleanDislikes,
+      },
+      { hadDietaryChanges },
+    );
   };
 
   const handleSettingsSubmit = (e: FormEvent) => {
@@ -182,37 +216,49 @@ export function AdminPreferencesTab({
 
   return (
     <div className={styles.stack}>
-      {/* Card 1: Dual-track Dietary Profile & Site Preferences */}
+      {/* Card 1: Three-Track Dietary Profile & Site Preferences */}
       <form onSubmit={handleSettingsSubmit} className={styles.section}>
         <div>
           <h2 className={styles.sectionTitle}>宝宝饮食档案 &amp; 站点偏好</h2>
           <p className={styles.sectionDesc}>
-            区分严格规避的过敏食材与日常不爱吃食材，同步作用于首页预警、推送提醒与 AI 回家建议
+            配置爱吃做法、不爱吃做法与过敏红线，保存后自动同步 AI 食谱标签、推送提醒与回家营养建议
           </p>
         </div>
 
         <TagInput
-          label="过敏食材（严格规避）"
-          value={allergyKeywords}
+          label="❤️ 爱吃 / 偏爱做法"
+          value={likedKeywords}
           onValueChange={(next) =>
-            setAllergyKeywords(
-              next.map((item) => item.trim().slice(0, 20)).filter(Boolean).slice(0, 30),
+            setLikedKeywords(
+              next.map((item) => item.trim().slice(0, 36)).filter(Boolean).slice(0, 30),
             )
           }
-          placeholder="输入过敏食材后按回车添加，例如：芒果、虾"
-          description="首页红标预警，AI 回家建议将严格规避该食材及同源衍生品（无则留空，单条最多 20 字）"
+          placeholder="输入后按回车，例如：煎鸡蛋、清蒸虾、通心粉"
+          description="首页展示红心「爱吃」标签；在园没吃好时 AI 晚餐建议会优先从中挑选搭配"
         />
 
         <TagInput
-          label="不爱吃 / 挑食食材"
+          label="😣 不爱吃 / 挑食做法"
           value={dislikeKeywords}
           onValueChange={(next) =>
             setDislikeKeywords(
-              next.map((item) => item.trim().slice(0, 20)).filter(Boolean).slice(0, 30),
+              next.map((item) => item.trim().slice(0, 36)).filter(Boolean).slice(0, 30),
             )
           }
-          placeholder="输入关键词后按回车添加，例如：菠萝"
-          description="首页琥珀色提醒，AI 回家建议将避开推荐，并在园内出现时提示补餐（单条最多 20 字）"
+          placeholder="输入后按回车，例如：清水蛋、菠萝、肥肉"
+          description="支持具体做法（如填「清水蛋」会由 AI 标出清水鹌鹑蛋/白煮蛋，不误伤煎鸡蛋；若菜名直接包含该词也会兜底标出）"
+        />
+
+        <TagInput
+          label="🚨 过敏食材（安全红线）"
+          value={allergyKeywords}
+          onValueChange={(next) =>
+            setAllergyKeywords(
+              next.map((item) => item.trim().slice(0, 36)).filter(Boolean).slice(0, 30),
+            )
+          }
+          placeholder="输入后按回车，例如：芒果、牛奶（无则留空）"
+          description="首页红标强预警；AI 自动识别同源衍生品（如牛奶→奶油/芝士/酸奶）并严格规避"
         />
 
         <div className={styles.secondaryGrid}>
@@ -257,9 +303,15 @@ export function AdminPreferencesTab({
 
         <div className={styles.actions}>
           <ActionButton
-            label="保存设置"
-            pendingLabel="正在保存"
-            successLabel="已保存设置"
+            label={hasDietaryChanges ? '保存并同步 AI 食谱分析' : '保存设置'}
+            pendingLabel={
+              hasDietaryChanges
+                ? '正在重新分析本周菜品喜好与回家建议…'
+                : '正在保存…'
+            }
+            successLabel={
+              hasDietaryChanges ? '已保存并同步食谱' : '已保存设置'
+            }
             onAction={performSaveSettings}
           />
         </div>

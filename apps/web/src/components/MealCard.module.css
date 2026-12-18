@@ -219,6 +219,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.alertPills > * {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.alertPills span {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dishName {
