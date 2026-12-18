@@ -1,5 +1,5 @@
 import { ClipboardPaste, History, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ActionButton } from '@/components/arc/action-button/action-button';
 import { Badge } from '@/components/arc/badge/badge';
 import { Button } from '@/components/arc/button/button';
@@ -169,9 +169,12 @@ export function AdminWeekEditor({
         : createBlankWeek(initialMonday),
   );
 
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
+
   useEffect(() => {
-    onDraftChange?.(draft);
-  }, [draft, onDraftChange]);
+    onDraftChangeRef.current?.(draft);
+  }, [draft]);
 
   const [activeDayDate, setActiveDayDate] = useState<string>(
     () => draft.days[0]?.date ?? initialMonday,

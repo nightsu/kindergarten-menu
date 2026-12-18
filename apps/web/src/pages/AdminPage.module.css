@@ -108,6 +108,15 @@
   min-width: 0;
 }
 
+.tabContent[hidden] {
+  display: none;
+}
+
+.errorRecovery {
+  display: grid;
+  gap: var(--space-3);
+}
+
 .buttonIcon {
   margin-right: var(--space-1);
   flex-shrink: 0;

@@ -1,5 +1,13 @@
 import { ExternalLink, LogOut } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useState,
+  type ErrorInfo,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { Alert } from '@/components/arc/alert/alert';
 import { Badge } from '@/components/arc/badge/badge';
 import { Button } from '@/components/arc/button/button';
@@ -47,6 +55,57 @@ import { useAppTheme } from '../lib/theme.js';
 import styles from './AdminPage.module.css';
 
 type AdminTab = 'drafts' | 'weeks' | 'push' | 'settings';
+
+interface AdminErrorBoundaryProps {
+  children: ReactNode;
+  onReset?: () => void;
+}
+
+interface AdminErrorBoundaryState {
+  error: Error | null;
+}
+
+class AdminSectionErrorBoundary extends Component<
+  AdminErrorBoundaryProps,
+  AdminErrorBoundaryState
+> {
+  override state: AdminErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): AdminErrorBoundaryState {
+    return { error };
+  }
+
+  override componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Admin section render error:', error, info);
+  }
+
+  private handleReset = () => {
+    this.setState({ error: null });
+    this.props.onReset?.();
+  };
+
+  override render() {
+    if (this.state.error) {
+      return (
+        <div className={styles.errorRecovery}>
+          <Alert tone="danger" title="当前后台模块渲染出现异常">
+            {this.state.error.message || '请点击下方按钮重新加载后台数据。'}
+          </Alert>
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={this.handleReset}
+            >
+              重新加载当前模块
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function formatPushDispatchSummary(
   dispatch: PushDispatchResponse | null | undefined,
@@ -520,26 +579,34 @@ export default function AdminPage() {
             <TabsTrigger value="settings">站点与分享</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="drafts" className={styles.tabContent}>
-            <AdminDraftsPanel
-              initialMonday={initialMonday}
-              drafts={draftsData?.drafts ?? []}
-              dailyQuota={draftsData?.dailyQuota ?? null}
-              publishedWeeks={bootstrap.weeks}
-              onUploadAndParse={handleUploadAndParse}
-              onPublishDraft={handlePublishDraft}
-              onDeleteDraft={handleDeleteDraft}
-            />
+          <TabsContent
+            value="drafts"
+            forceMount
+            className={styles.tabContent}
+          >
+            <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
+              <AdminDraftsPanel
+                initialMonday={initialMonday}
+                drafts={draftsData?.drafts ?? []}
+                dailyQuota={draftsData?.dailyQuota ?? null}
+                publishedWeeks={bootstrap.weeks}
+                onUploadAndParse={handleUploadAndParse}
+                onPublishDraft={handlePublishDraft}
+                onDeleteDraft={handleDeleteDraft}
+              />
+            </AdminSectionErrorBoundary>
           </TabsContent>
 
           <TabsContent value="weeks" className={styles.tabContent}>
-            <AdminWeekEditor
-              key={editorVersion}
-              initialMonday={initialMonday}
-              publishedWeeks={bootstrap.weeks}
-              onSave={handleSaveWeek}
-              onRollback={handleRollbackWeek}
-            />
+            <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
+              <AdminWeekEditor
+                key={editorVersion}
+                initialMonday={initialMonday}
+                publishedWeeks={bootstrap.weeks}
+                onSave={handleSaveWeek}
+                onRollback={handleRollbackWeek}
+              />
+            </AdminSectionErrorBoundary>
           </TabsContent>
 
           <TabsContent value="push" className={styles.tabContent}>

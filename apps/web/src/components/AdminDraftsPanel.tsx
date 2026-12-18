@@ -1,5 +1,5 @@
 import { Image as ImageIcon, Sparkles, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Alert } from '@/components/arc/alert/alert';
 import { Badge } from '@/components/arc/badge/badge';
 import { Button } from '@/components/arc/button/button';
@@ -104,6 +104,23 @@ export function AdminDraftsPanel({
 
   const activeDraft =
     drafts.find((d) => d.id === selectedDraftId) ?? drafts[0] ?? null;
+
+  const activeDraftId = activeDraft?.id ?? null;
+
+  const handleReviewWeekChange = useCallback(
+    (nextWeek: MenuWeek) => {
+      if (!activeDraftId) {
+        return;
+      }
+      setLiveReviewState((prev) => {
+        if (prev?.draftId === activeDraftId && prev.week === nextWeek) {
+          return prev;
+        }
+        return { draftId: activeDraftId, week: nextWeek };
+      });
+    },
+    [activeDraftId],
+  );
 
   const activeWarnings = activeDraft
     ? computeDraftWarnings(
@@ -406,9 +423,7 @@ export function AdminDraftsPanel({
             publishedWeeks={publishedWeeks}
             hideWeekSwitcher
             submitLabel="确认无误并发布"
-            onDraftChange={(nextWeek) =>
-              setLiveReviewState({ draftId: activeDraft.id, week: nextWeek })
-            }
+            onDraftChange={handleReviewWeekChange}
             onSave={(editedWeek, options) =>
               onPublishDraft(activeDraft.id, editedWeek, options)
             }
