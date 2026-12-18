@@ -42,6 +42,23 @@ jobs:
       - name: Build all packages and apps
         run: pnpm build
 
+      - name: Upload built dist bundle
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kabu-menu-dist
+          retention-days: 1
+          path: |
+            package.json
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
+            packages/shared/package.json
+            packages/shared/dist
+            apps/server/package.json
+            apps/server/dist
+            apps/web/package.json
+            apps/web/dist
+
   deploy:
     name: Deploy to Tencent Cloud Lighthouse
     needs: verify
@@ -57,6 +74,13 @@ jobs:
       DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
     steps:
+      - name: Download built dist bundle
+        if: env.DEPLOY_HOST != '' && env.DEPLOY_SSH_KEY != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: kabu-menu-dist
+          path: .dist-bundle
+
       - name: Deploy over SSH (skipped cleanly on forks without secrets)
         run: |
           set -euo pipefail
@@ -74,14 +98,22 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           ssh-keyscan -p "${SSH_PORT}" -H "${DEPLOY_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
 
+          tar -czf /tmp/kabu-menu-dist.tar.gz -C .dist-bundle .
+          scp -i ~/.ssh/id_deploy -P "${SSH_PORT}" -o StrictHostKeyChecking=yes /tmp/kabu-menu-dist.tar.gz "${SSH_USER}@${DEPLOY_HOST}:/tmp/kabu-menu-dist.tar.gz"
+
           ssh -i ~/.ssh/id_deploy -p "${SSH_PORT}" -o StrictHostKeyChecking=yes "${SSH_USER}@${DEPLOY_HOST}" "
             set -euo pipefail
             export PATH=\"\$HOME/.local/share/pnpm:\$HOME/Library/pnpm:/usr/local/bin:/usr/bin:/bin:\$PATH\"
             cd '${APP_DIR}'
-            git fetch origin main
-            git reset --hard origin/main
-            pnpm install --frozen-lockfile
-            NODE_OPTIONS=--max-old-space-size=1024 pnpm build
+            LOCK_BEFORE=\$(sha256sum pnpm-lock.yaml 2>/dev/null | awk '{print \$1}' || echo '')
+            rm -rf packages/shared/dist apps/server/dist apps/web/dist
+            tar -xzf /tmp/kabu-menu-dist.tar.gz -C '${APP_DIR}'
+            rm -f /tmp/kabu-menu-dist.tar.gz
+            LOCK_AFTER=\$(sha256sum pnpm-lock.yaml 2>/dev/null | awk '{print \$1}' || echo '')
+            if [[ ! -d node_modules || \"\${LOCK_BEFORE}\" != \"\${LOCK_AFTER}\" ]]; then
+              echo '[deploy] pnpm-lock.yaml changed; installing dependencies...'
+              pnpm install --frozen-lockfile --registry=https://registry.npmmirror.com
+            fi
             sudo -n systemctl restart kabu-menu
             for i in 1 2 3 4 5 6 7 8 9 10; do
               if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
