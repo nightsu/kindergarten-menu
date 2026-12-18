@@ -582,6 +582,7 @@ export default function AdminPage() {
           <TabsContent
             value="drafts"
             forceMount
+            hidden={activeTab !== 'drafts'}
             className={styles.tabContent}
           >
             <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>

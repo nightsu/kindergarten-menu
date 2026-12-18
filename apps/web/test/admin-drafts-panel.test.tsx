@@ -1,6 +1,12 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { MenuDraftResponse } from '@kabu-menu/shared';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../src/components/arc/tabs/tabs.js';
 import { AdminDraftsPanel } from '../src/components/AdminDraftsPanel.js';
 
 const SAMPLE_DRAFT: MenuDraftResponse = {
@@ -64,5 +70,26 @@ describe('AdminDraftsPanel render safety with non-empty drafts', () => {
     expect(html).toContain('草稿人工核对');
     expect(html).toContain('2026-12-21');
     expect(html).toContain('确认无误并发布');
+  });
+
+  it('marks force-mounted drafts tabpanel as hidden and inactive when another tab is active', () => {
+    const html = renderToString(
+      <Tabs value="settings">
+        <TabsList aria-label="后台分区">
+          <TabsTrigger value="drafts">草稿箱</TabsTrigger>
+          <TabsTrigger value="settings">站点与分享</TabsTrigger>
+        </TabsList>
+        <TabsContent value="drafts" forceMount hidden>
+          <div>草稿内容面板</div>
+        </TabsContent>
+        <TabsContent value="settings">
+          <div>设置内容面板</div>
+        </TabsContent>
+      </Tabs>,
+    );
+
+    expect(html).toContain('data-state="inactive"');
+    expect(html).toContain('hidden=""');
+    expect(html).toContain('设置内容面板');
   });
 });

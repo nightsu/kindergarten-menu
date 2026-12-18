@@ -108,7 +108,8 @@
   min-width: 0;
 }
 
-.tabContent[hidden] {
+.tabContent[hidden],
+.tabContent[data-state='inactive']:not([data-motion-pop-id]) {
   display: none;
 }
 
