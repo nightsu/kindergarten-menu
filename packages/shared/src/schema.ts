@@ -284,7 +284,7 @@ export const PushSettingsSchema = z.object({
   morningPushTime: z
     .string()
     .regex(HH_MM_RE, '推送时间必须是 24 小时制 HH:mm 格式')
-    .default('09:00'),
+    .default('15:00'),
   barkEnabled: z.boolean().default(true),
   wxpusherEnabled: z.boolean().default(true),
   sundayReminderEnabled: z.boolean().default(true),

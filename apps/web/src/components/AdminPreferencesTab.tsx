@@ -40,7 +40,7 @@ export interface AdminPreferencesTabProps {
 
 const TRIGGER_LABELS: Record<PushDeliveryLogEntry['triggerType'], string> = {
   daily_preview: '晚间明日预告',
-  morning_today: '上午食谱与备餐',
+  morning_today: '当日食谱与备餐建议',
   missing_upload_reminder: '周日缺菜单提醒',
   manual_test: '手动测试',
   publish_immediate: '发布后立即推送',
@@ -378,10 +378,10 @@ export function AdminPreferencesTab({
             <div className={styles.scheduleCardTop}>
               <div className={styles.rowCopy}>
                 <p id="sw-morning-push" className={styles.rowTitle}>
-                  当天上午食谱与回家备餐建议
+                  当日在园食谱与放学备餐建议
                 </p>
                 <p id="sw-morning-push-desc" className={styles.rowDesc}>
-                  开园日早上推送当日食谱与今晚买菜补充建议；周末自动静默
+                  开园日推送当日已吃与放学加餐/晚餐搭配建议，点击通知自动展开备餐卡片；周末自动静默
                 </p>
               </div>
               <Switch
@@ -392,7 +392,7 @@ export function AdminPreferencesTab({
               />
             </div>
             <TimePicker
-              label="上午推送时间"
+              label="当日推送时间"
               value={morningPushTime}
               onChange={setMorningPushTime}
               minuteStep={15}

@@ -606,6 +606,7 @@ export class PushEngine {
       dayDate: params.todayDay.date,
       familyPasscode: this.familyPasscode,
       includeFamilyPassInLinks: pushSettings.includeFamilyPassInLinks,
+      openAdvice: true,
     });
 
     const formatted = formatTodayMorningMessage({

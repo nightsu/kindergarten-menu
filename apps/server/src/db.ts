@@ -30,7 +30,7 @@ export const DEFAULT_PUSH_SETTINGS: PushSettings = {
   dailyPushEnabled: true,
   dailyPushTime: '20:00',
   morningPushEnabled: true,
-  morningPushTime: '09:00',
+  morningPushTime: '15:00',
   barkEnabled: true,
   wxpusherEnabled: true,
   sundayReminderEnabled: true,

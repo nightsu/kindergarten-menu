@@ -259,6 +259,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(bark.url).toBe(
         'https://kabu-menu.ethan-snacks.top/?week=2026-12-14&day=2026-12-15&k=family2026',
       );
+      expect(bark.url).not.toContain('advice=');
 
       const wx = sender1.wxCalls[0]!;
       expect(wx.appToken).toBe(WXPUSHER_TOKEN);
@@ -792,20 +793,21 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
     }
   });
 
-  it('dispatches 09:00 morning_today with HomeAdvice, deduplicates via user_version=4, respects toggle, and skips weekends', async () => {
+  it('dispatches 15:00 default morning_today with HomeAdvice + advice=1 deep link, deduplicates via user_version=4, respects toggle, and skips weekends', async () => {
     const sender = new FakePushSender();
-    const morningMs = Date.parse('2026-12-15T09:00:00+08:00');
+    const afternoonMs = Date.parse('2026-12-15T15:00:00+08:00');
     const { db, pushEngine, close } = createApp({
       dbPath: path.join(path.dirname(dbPath), 'morning.db'),
       uploadsDir,
       seedDemoIfEmpty: false,
       loginFailureDelayMs: 0,
-      clock: () => morningMs,
+      clock: () => afternoonMs,
       pushSender: sender,
       env: {
         NODE_ENV: 'production',
         ADMIN_PASSWORD: STRONG_PASSWORD,
         SESSION_SECRET: STRONG_SECRET,
+        FAMILY_PASSCODE: 'family2026',
         PUBLIC_BASE_URL: 'https://kabu-menu.ethan-snacks.top',
         BARK_DEVICE_KEYS: BARK_KEY_1,
         WXPUSHER_APP_TOKEN: WXPUSHER_TOKEN,
@@ -815,6 +817,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
 
     try {
       expect(db.getSchemaVersion()).toBe(4);
+      expect(db.getPushSettings().morningPushTime).toBe('15:00');
       db.savePublicSettings(
         {
           siteTitle: '宝宝每日食谱',
@@ -824,12 +827,12 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
           allergyKeywords: ['菠萝'],
           dislikeKeywords: ['花卷'],
         },
-        new Date(morningMs).toISOString(),
+        new Date(afternoonMs).toISOString(),
       );
       const week = makeWeekWithPineappleOnTuesday();
-      db.upsertWeek(week, null, new Date(morningMs).toISOString());
+      db.upsertWeek(week, null, new Date(afternoonMs).toISOString());
 
-      const tick1 = await pushEngine.runScheduledTick(morningMs);
+      const tick1 = await pushEngine.runScheduledTick(afternoonMs);
       expect(tick1.morningToday?.targetDate).toBe('2026-12-15');
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.barkCalls[0]!.title).toContain('🚨 含过敏「菠萝」');
@@ -837,34 +840,39 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(sender.barkCalls[0]!.body).toContain('❤️ 宝宝爱吃：含「红豆沙包」（干饭开心日）');
       expect(sender.barkCalls[0]!.body).toContain('❤️红豆沙包');
       expect(sender.wxCalls[0]!.content).toContain('❤️红豆沙包');
+      expect(sender.wxCalls[0]!.content).toContain('点击查看放学加餐与晚餐建议 →');
       expect(sender.barkCalls[0]!.body).toContain('🏠 今晚回家备餐建议');
       expect(sender.barkCalls[0]!.body).toContain('📋 今日在园五餐明细');
+      expect(sender.barkCalls[0]!.url).toBe(
+        'https://kabu-menu.ethan-snacks.top/?week=2026-12-14&day=2026-12-15&advice=1&k=family2026',
+      );
+      expect(sender.wxCalls[0]!.url).toBe(sender.barkCalls[0]!.url);
 
-      // Dedup at 09:05
-      await pushEngine.runScheduledTick(Date.parse('2026-12-15T09:05:00+08:00'));
+      // Dedup at 15:05
+      await pushEngine.runScheduledTick(Date.parse('2026-12-15T15:05:00+08:00'));
       expect(sender.barkCalls).toHaveLength(1);
 
-      // Weekend 09:00 -> silent
-      await pushEngine.runScheduledTick(Date.parse('2026-12-19T09:00:00+08:00'));
+      // Weekend 15:00 -> silent
+      await pushEngine.runScheduledTick(Date.parse('2026-12-19T15:00:00+08:00'));
       expect(sender.barkCalls).toHaveLength(1);
 
-      // Disabled morningPushEnabled on Thursday 09:00 -> silent
+      // Disabled morningPushEnabled on Thursday 15:00 -> silent
       db.savePushSettings(
         {
           dailyPushEnabled: true,
           dailyPushTime: '20:00',
           morningPushEnabled: false,
-          morningPushTime: '09:00',
+          morningPushTime: '15:00',
           barkEnabled: true,
           wxpusherEnabled: true,
           sundayReminderEnabled: true,
           sundayReminderTime: '19:00',
           includeFamilyPassInLinks: true,
         },
-        new Date(morningMs).toISOString(),
+        new Date(afternoonMs).toISOString(),
       );
       const tickDisabled = await pushEngine.runScheduledTick(
-        Date.parse('2026-12-17T09:00:00+08:00'),
+        Date.parse('2026-12-17T15:00:00+08:00'),
       );
       expect(tickDisabled.morningToday).toBeNull();
       expect(sender.barkCalls).toHaveLength(1);
@@ -945,23 +953,29 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       db.upsertWeek(week1, null, '2026-12-14T08:00:00.000Z');
       db.upsertWeek(week2, null, '2026-12-18T02:00:00.000Z');
 
-      // Friday 11:26 (< 16:00) -> selects today 2026-12-18 with morning format
+      // Friday 11:26 (< 16:00) -> selects today 2026-12-18 with same-day format + advice=1 deep link
       const daytimeRes = await pushEngine.sendTestPush(
-        undefined,
+        'https://kabu-menu.ethan-snacks.top',
         Date.parse('2026-12-18T11:26:00+08:00'),
       );
       expect(daytimeRes.targetDate).toBe('2026-12-18');
       expect(sender.barkCalls[0]!.title).toContain('[测试推送]');
-      expect(sender.barkCalls[0]!.title).toContain('今日（周五）');
+      expect(sender.barkCalls[0]!.title).toContain('🏠 今日（周五）在园食谱与回家备餐');
+      expect(sender.barkCalls[0]!.url).toBe(
+        'https://kabu-menu.ethan-snacks.top/?week=2026-12-14&day=2026-12-18&advice=1',
+      );
 
-      // Friday 18:30 (>= 16:00) -> selects nearest upcoming served day 2026-12-21 (NOT 2026-12-25!)
+      // Friday 18:30 (>= 16:00) -> selects nearest upcoming served day 2026-12-21 (NOT 2026-12-25!) without advice=1
       const eveningRes = await pushEngine.sendTestPush(
-        undefined,
+        'https://kabu-menu.ethan-snacks.top',
         Date.parse('2026-12-18T18:30:00+08:00'),
       );
       expect(eveningRes.targetDate).toBe('2026-12-21');
       expect(sender.barkCalls[1]!.title).toContain('[测试推送]');
       expect(sender.barkCalls[1]!.title).toContain('12/21');
+      expect(sender.barkCalls[1]!.url).toBe(
+        'https://kabu-menu.ethan-snacks.top/?week=2026-12-21&day=2026-12-21',
+      );
     } finally {
       close();
     }

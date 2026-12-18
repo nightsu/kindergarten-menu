@@ -51,6 +51,7 @@ export interface BuildDeepLinkInput {
   dayDate: string;
   familyPasscode: string | null;
   includeFamilyPassInLinks: boolean;
+  openAdvice?: boolean;
 }
 
 export function buildMenuDeepLink(input: BuildDeepLinkInput): string | undefined {
@@ -61,6 +62,9 @@ export function buildMenuDeepLink(input: BuildDeepLinkInput): string | undefined
   const params = new URLSearchParams();
   params.set('week', input.weekStart);
   params.set('day', input.dayDate);
+  if (input.openAdvice) {
+    params.set('advice', '1');
+  }
   if (input.familyPasscode && input.includeFamilyPassInLinks) {
     params.set('k', input.familyPasscode);
   }
@@ -382,7 +386,7 @@ export function formatTodayMorningMessage(
   );
   const title = alertPrefix
     ? `${prefix}${alertPrefix} · 今日（${weekdayLabel}）在园食谱与回家建议 · ${dateLabel}`
-    : `${prefix}☀️ 今日（${weekdayLabel}）在园食谱与回家建议 · ${dateLabel}`;
+    : `${prefix}🏠 今日（${weekdayLabel}）在园食谱与回家备餐 · ${dateLabel}`;
 
   const plainLines: string[] = [];
   const htmlBlocks: string[] = [];
@@ -458,7 +462,7 @@ export function formatTodayMorningMessage(
 
   if (deepLinkUrl) {
     htmlBlocks.push(
-      `<p style="margin:12px 0 0 0;font-size:13px;"><a href="${escapeHtml(deepLinkUrl)}" style="color:#ae4613;">点击查看今日完整食谱 →</a></p>`,
+      `<p style="margin:12px 0 0 0;font-size:13px;"><a href="${escapeHtml(deepLinkUrl)}" style="color:#ae4613;">点击查看放学加餐与晚餐建议 →</a></p>`,
     );
   }
   htmlBlocks.push(`</div>`);

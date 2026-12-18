@@ -264,4 +264,85 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
     expect(res.dislike.hasMatch).toBe(false);
     expect(res.liked.hasMatch).toBe(false);
   });
+
+  it('expands unambiguous whole-boiled-egg synonyms (水煮蛋 ↔ 清水鸡蛋 / 清水鹌鹑蛋 / 白煮蛋) without false positives on fried/steamed/soup eggs', () => {
+    const boiledChickenEgg = {
+      name: '清水鸡蛋',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+    };
+    const boiledQuailEgg = {
+      name: '清水鹌鹑蛋',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+    };
+    const plainBoiledEgg = {
+      name: '白煮蛋',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+    };
+
+    const resChicken = matchDislikes(boiledChickenEgg, ['水煮蛋']);
+    expect(resChicken.hasMatch).toBe(true);
+    expect(resChicken.matchedKeywords).toEqual(['水煮蛋']);
+    expect(resChicken.matchedInName).toBe(true);
+
+    const resQuail = matchDislikes(boiledQuailEgg, ['水煮蛋']);
+    expect(resQuail.hasMatch).toBe(true);
+    expect(resQuail.matchedKeywords).toEqual(['水煮蛋']);
+
+    const resPlain = matchDislikes(plainBoiledEgg, ['水煮蛋']);
+    expect(resPlain.hasMatch).toBe(true);
+    expect(resPlain.matchedKeywords).toEqual(['水煮蛋']);
+
+    // Reverse & native-egg / quail-egg symmetry: 清水鹌鹑蛋 / 水煮蛋 matches 水煮土鸡蛋 / 清水鸡蛋
+    const resNativeEgg = matchDislikes(
+      { name: '水煮土鸡蛋', allergyAlt: null },
+      ['水煮蛋'],
+    );
+    expect(resNativeEgg.hasMatch).toBe(true);
+    expect(resNativeEgg.matchedKeywords).toEqual(['水煮蛋']);
+
+    const resQuailSymmetry = matchDislikes(
+      { name: '清水鸡蛋', allergyAlt: null },
+      ['清水鹌鹑蛋'],
+    );
+    expect(resQuailSymmetry.hasMatch).toBe(true);
+    expect(resQuailSymmetry.matchedKeywords).toEqual(['清水鹌鹑蛋']);
+
+    const resReverse = matchDislikes(
+      { name: '水煮鹌鹑蛋', allergyAlt: null },
+      ['清水鸡蛋'],
+    );
+    expect(resReverse.hasMatch).toBe(true);
+    expect(resReverse.matchedKeywords).toEqual(['清水鸡蛋']);
+
+    // Must NEVER false-positive on fried, steamed, scrambled, or egg-drop soup dishes (including 清水蛋花汤)
+    const nonBoiledDishes = [
+      '番茄煎鸡蛋',
+      '香煎荷包蛋',
+      '番茄炒蛋',
+      '肉末水蒸蛋',
+      '嫩滑蒸蛋',
+      '紫菜蛋花汤',
+      '清水蛋花汤',
+    ];
+    for (const name of nonBoiledDishes) {
+      const res = matchDislikes({ name, allergyAlt: null }, ['水煮蛋']);
+      expect(res.hasMatch, `expected "${name}" not to match 水煮蛋`).toBe(false);
+    }
+
+    // Works through matchDietaryProfile even before AI dietaryFlags are computed
+    const profileRes = matchDietaryProfile(boiledChickenEgg, {
+      allergyKeywords: [],
+      dislikeKeywords: ['水煮蛋'],
+      likedKeywords: ['煎鸡蛋'],
+    });
+    expect(profileRes.dislike.hasMatch).toBe(true);
+    expect(profileRes.dislike.matchedKeywords).toEqual(['水煮蛋']);
+    expect(profileRes.liked.hasMatch).toBe(false);
+  });
 });

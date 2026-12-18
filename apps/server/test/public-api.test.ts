@@ -182,4 +182,29 @@ describe('Seam 2: @kabu-menu/server public HTTP routes', () => {
       close();
     }
   });
+
+  it('FamilyPass ?k= exchange 302 redirect strips k while preserving week, day, and advice=1', async () => {
+    const { app, close } = createApp({
+      dbPath,
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      env: {
+        FAMILY_PASSCODE: 'family2026',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef-extra-entropy',
+      },
+    });
+    try {
+      const res = await app.request(
+        '/?week=2026-12-14&day=2026-12-15&advice=1&k=family2026',
+      );
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location')).toBe(
+        '/?week=2026-12-14&day=2026-12-15&advice=1',
+      );
+      expect(res.headers.get('set-cookie')).toContain('kabu_family_pass=');
+    } finally {
+      close();
+    }
+  });
 });

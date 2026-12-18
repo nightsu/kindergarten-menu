@@ -19,6 +19,7 @@ import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
 import {
   MEAL_SLOTS,
   addDays,
+  dayHasServedDishes,
   getMondayOfWeek,
   resolveDayHomeGuide,
   resolveTargetView,
@@ -41,6 +42,7 @@ import { PixelRobotMark } from './components/PixelRobotMark.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
 import { useAppTheme } from './lib/theme.js';
 import {
+  consumeAdviceParamFromUrl,
   readUrlSelection,
   syncUrlSelection,
 } from './lib/url.js';
@@ -168,10 +170,13 @@ function PublicMenuView() {
       if (data.initialWeek) {
         nextCache[data.initialWeek.week.weekStart] = data.initialWeek;
       }
-      setWeeksCache(nextCache);
+      setWeeksCache((prev) => ({ ...prev, ...nextCache }));
 
       const allPublishedDates = data.availableWeeks.flatMap((w) => w.dayDates);
       const urlSel = readUrlSelection(window.location.search);
+      const urlDayIsPublished = Boolean(
+        urlSel.day && allPublishedDates.includes(urlSel.day),
+      );
 
       let chosenWeekStart: string | null = null;
       let chosenDate: string | null = null;
@@ -202,11 +207,30 @@ function PublicMenuView() {
       }
 
       if (chosenWeekStart) {
-        if (!nextCache[chosenWeekStart]) {
-          await loadWeekIfNeeded(chosenWeekStart, nextCache);
-        }
+        const loadedWeek =
+          nextCache[chosenWeekStart] ??
+          (await loadWeekIfNeeded(chosenWeekStart, nextCache));
         setSelectedWeekStart(chosenWeekStart);
         setSelectedDate(chosenDate);
+
+        if (urlSel.openAdvice) {
+          if (urlSel.day && !urlDayIsPublished) {
+            consumeAdviceParamFromUrl();
+          } else if (loadedWeek) {
+            const targetDay =
+              (chosenDate
+                ? loadedWeek.week.days.find((d) => d.date === chosenDate)
+                : null) ??
+              loadedWeek.week.days[0] ??
+              null;
+            if (targetDay && dayHasServedDishes(targetDay)) {
+              setAdviceDialogOpen(true);
+            }
+            consumeAdviceParamFromUrl();
+          }
+        }
+      } else if (urlSel.openAdvice) {
+        consumeAdviceParamFromUrl();
       }
     } catch (err) {
       setFatalError(err instanceof Error ? err.message : '加载食谱失败');

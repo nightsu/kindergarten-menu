@@ -7,6 +7,63 @@ export interface DislikeMatchResult {
   matchedInAlt: boolean;
 }
 
+const BOILED_EGG_KEYWORDS = new Set([
+  '水煮蛋',
+  '清水蛋',
+  '白煮蛋',
+  '水煮鸡蛋',
+  '清水鸡蛋',
+  '水煮土鸡蛋',
+  '清水土鸡蛋',
+  '水煮鹌鹑蛋',
+  '清水鹌鹑蛋',
+  '白水蛋',
+]);
+
+const BOILED_EGG_DISH_TERMS = [
+  '清水鸡蛋',
+  '清水土鸡蛋',
+  '清水鹌鹑蛋',
+  '清水蛋',
+  '水煮蛋',
+  '水煮鸡蛋',
+  '水煮土鸡蛋',
+  '水煮鹌鹑蛋',
+  '白煮蛋',
+  '白水蛋',
+] as const;
+
+const NON_BOILED_EGG_EXCLUSIONS = ['蛋花汤', '水蒸蛋', '蒸水蛋', '蒸蛋'] as const;
+
+function expandKeywordMatchTerms(lowerKeyword: string): readonly string[] {
+  if (BOILED_EGG_KEYWORDS.has(lowerKeyword)) {
+    return [lowerKeyword, ...BOILED_EGG_DISH_TERMS];
+  }
+  return [lowerKeyword];
+}
+
+function textMatchesAnyTerm(
+  textLower: string,
+  terms: readonly string[],
+  isBoiledEggGroup: boolean,
+): boolean {
+  if (textLower.length === 0) {
+    return false;
+  }
+  if (
+    isBoiledEggGroup &&
+    NON_BOILED_EGG_EXCLUSIONS.some((excl) => textLower.includes(excl))
+  ) {
+    return false;
+  }
+  for (const term of terms) {
+    if (textLower.includes(term)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * DislikeRadar: scans ONLY DishItem.name and DishItem.allergyAlt
  * against avoidance keywords (case-insensitive, trimmed, deduplicated),
@@ -35,8 +92,10 @@ export function matchDislikes(
     }
     seenLower.add(lower);
 
-    const inName = nameLower.includes(lower);
-    const inAlt = altLower.length > 0 && altLower.includes(lower);
+    const isBoiledEggGroup = BOILED_EGG_KEYWORDS.has(lower);
+    const terms = expandKeywordMatchTerms(lower);
+    const inName = textMatchesAnyTerm(nameLower, terms, isBoiledEggGroup);
+    const inAlt = textMatchesAnyTerm(altLower, terms, isBoiledEggGroup);
     if (inName || inAlt) {
       matchedKeywords.push(trimmed);
       if (inName) {

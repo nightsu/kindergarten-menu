@@ -3,6 +3,7 @@ import { isValidCalendarDate } from '@kabu-menu/shared';
 export interface UrlSelection {
   week: string | null;
   day: string | null;
+  openAdvice: boolean;
 }
 
 export function readUrlSelection(search: string): UrlSelection {
@@ -12,7 +13,21 @@ export function readUrlSelection(search: string): UrlSelection {
   return {
     week: rawWeek && isValidCalendarDate(rawWeek) ? rawWeek : null,
     day: rawDay && isValidCalendarDate(rawDay) ? rawDay : null,
+    openAdvice: params.get('advice') === '1',
   };
+}
+
+export function consumeAdviceParamFromUrl(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('advice')) {
+    return;
+  }
+  url.searchParams.delete('advice');
+  window.history.replaceState(
+    null,
+    '',
+    `${url.pathname}${url.search}${url.hash}`,
+  );
 }
 
 export function syncUrlSelection(
@@ -20,8 +35,12 @@ export function syncUrlSelection(
   dayDate: string | null,
 ): void {
   const url = new URL(window.location.href);
+  const hadAdvice = url.searchParams.has('advice');
+  if (hadAdvice) {
+    url.searchParams.delete('advice');
+  }
   if (!weekStart || !dayDate) {
-    if (!url.searchParams.has('week') && !url.searchParams.has('day')) {
+    if (!hadAdvice && !url.searchParams.has('week') && !url.searchParams.has('day')) {
       return;
     }
     url.searchParams.delete('week');
@@ -34,6 +53,7 @@ export function syncUrlSelection(
     return;
   }
   if (
+    !hadAdvice &&
     url.searchParams.get('week') === weekStart &&
     url.searchParams.get('day') === dayDate
   ) {

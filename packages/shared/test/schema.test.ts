@@ -376,7 +376,7 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     const push = PushSettingsSchema.parse({});
     expect(push.dailyPushTime).toBe('20:00');
     expect(push.morningPushEnabled).toBe(true);
-    expect(push.morningPushTime).toBe('09:00');
+    expect(push.morningPushTime).toBe('15:00');
     expect(push.sundayReminderTime).toBe('19:00');
   });
 

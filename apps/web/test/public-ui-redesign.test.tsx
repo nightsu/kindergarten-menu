@@ -9,6 +9,11 @@ import {
 import { CalendarHeaderCard } from '../src/components/CalendarHeaderCard.js';
 import { HomeAdviceBar } from '../src/components/HomeAdviceBar.js';
 import { MealCard } from '../src/components/MealCard.js';
+import {
+  consumeAdviceParamFromUrl,
+  readUrlSelection,
+  syncUrlSelection,
+} from '../src/lib/url.js';
 
 const SAMPLE_DAY: MenuDay = {
   date: '2026-12-18',
@@ -219,5 +224,58 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       />,
     );
     expect(loadingHtml).toContain('正在同步今日在园食谱与回家搭配建议');
+  });
+
+  it('parses ?advice=1 in readUrlSelection and strips it cleanly without disturbing week/day/hash', () => {
+    expect(readUrlSelection('?week=2026-12-14&day=2026-12-15&advice=1')).toEqual({
+      week: '2026-12-14',
+      day: '2026-12-15',
+      openAdvice: true,
+    });
+    expect(readUrlSelection('?week=2026-12-14&day=2026-12-15')).toEqual({
+      week: '2026-12-14',
+      day: '2026-12-15',
+      openAdvice: false,
+    });
+    expect(readUrlSelection('?advice=0')).toEqual({
+      week: null,
+      day: null,
+      openAdvice: false,
+    });
+
+    const replacedUrls: string[] = [];
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: {
+        location: {
+          href: 'https://example.test/?week=2026-12-14&day=2026-12-15&advice=1&foo=bar#section',
+        },
+        history: {
+          replaceState: (_data: unknown, _unused: string, url: string) => {
+            replacedUrls.push(url);
+          },
+        },
+      },
+    });
+    try {
+      consumeAdviceParamFromUrl();
+      expect(replacedUrls).toEqual([
+        '/?week=2026-12-14&day=2026-12-15&foo=bar#section',
+      ]);
+
+      replacedUrls.length = 0;
+      syncUrlSelection('2026-12-14', '2026-12-15');
+      expect(replacedUrls).toEqual([
+        '/?week=2026-12-14&day=2026-12-15&foo=bar#section',
+      ]);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: originalWindow,
+      });
+    }
   });
 });

@@ -135,7 +135,7 @@ const SAMPLE_PUSH_SETTINGS: PushSettings = {
   dailyPushEnabled: true,
   dailyPushTime: '20:00',
   morningPushEnabled: true,
-  morningPushTime: '09:00',
+  morningPushTime: '15:00',
   barkEnabled: true,
   wxpusherEnabled: true,
   sundayReminderEnabled: true,
@@ -222,8 +222,9 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
     expect(html).toContain('🚨 过敏食材（安全红线）');
     expect(html).toContain('保存设置');
     expect(html).toContain('前一晚明日食谱预告');
-    expect(html).toContain('当天上午食谱与回家备餐建议');
-    expect(html).toContain('上午食谱与备餐');
+    expect(html).toContain('当日在园食谱与放学备餐建议');
+    expect(html).toContain('当日食谱与备餐建议');
+    expect(html).toContain('当日推送时间');
   });
 
   it('marks force-mounted menus tabpanel as hidden and inactive when preferences tab is active', () => {
