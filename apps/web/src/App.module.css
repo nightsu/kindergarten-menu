@@ -58,12 +58,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
   background: var(--surface);
-  padding: var(--space-3) var(--space-4);
+  height: calc(var(--space-5) + var(--space-3) * 2 + 2px);
+  padding-inline: var(--space-4);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
 }
 
 .statusTitle {
@@ -73,6 +74,14 @@
   font-size: var(--text-base);
   font-weight: 500;
   color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.statusText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .statusIcon {
@@ -82,9 +91,11 @@
 
 .statusActions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: var(--space-2);
+  flex-shrink: 0;
+  --control-height-sm: 1.75rem;
 }
 
 .main {

@@ -505,20 +505,10 @@ function PublicMenuView() {
             aria-hidden="true"
             className={styles.statusIcon}
           />
-          <span>{bannerMessage}</span>
+          <span className={styles.statusText}>{bannerMessage}</span>
         </div>
 
         <div className={styles.statusActions}>
-          {resolution.canPeekToday && !isPeekingToday ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => void handlePeekToday()}
-            >
-              查看今天吃了啥
-            </Button>
-          ) : null}
-
           {!isViewingDefaultTarget && resolution.targetDate ? (
             <Button
               variant={isPeekingToday ? 'primary' : 'secondary'}
@@ -532,6 +522,14 @@ function PublicMenuView() {
                 className={styles.buttonIcon}
               />
               {formatReturnButtonLabel(resolution)}
+            </Button>
+          ) : resolution.canPeekToday && !isPeekingToday ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handlePeekToday()}
+            >
+              查看今天吃了啥
             </Button>
           ) : null}
         </div>
