@@ -25,4 +25,4 @@ Enforced during implementation and `code-review` (**Standards** axis).
 ## 5. Mobile & Arc UI Design System
 - Target modern mobile browsers (**iOS 26+ Safari / WeChat WebView**), built on the **Arc UI (`uiarc.dev`)** component system with semantic CSS tokens (`foundation.css`), `data-accent="orange"`, and subtle warm paper surfaces (`--background`, `--surface`).
 - Do **not** set `user-scalable=no` on the document viewport; scope pinch-zoom handling inside `ImageLightbox`.
-- Distinguish `allergyAlt` (`过敏替代`) and `note` (`园方标注`) with explicit text badges (`Badge`), never colour alone.
+- Render `allergyAlt` (`过敏替代`) with explicit wrapping text labels (never colour alone); keep `note` (`园方标注`) in data/admin review rather than on the public home `MealCard`.

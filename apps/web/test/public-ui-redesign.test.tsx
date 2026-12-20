@@ -165,7 +165,29 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(breakfastHtml).toContain('data-slot="breakfast"');
     expect(breakfastHtml).toContain('data-category="staple"');
     expect(breakfastHtml).toContain('晨光早餐');
-    expect(breakfastHtml).toContain('园方标注：健脾养胃');
+    expect(breakfastHtml).not.toContain('园方标注');
+    expect(breakfastHtml).not.toContain('健脾养胃');
+
+    const compactSnackHtml = renderToString(
+      <MealCard
+        slot="morning_snack"
+        dishes={[
+          {
+            name: '山楂蒸苹果',
+            allergyAlt: '时令香蕉泥或蒸雪梨',
+            note: '辅助消化，调理脾胃',
+            truncated: true,
+          },
+        ]}
+        dislikeKeywords={[]}
+        isActiveSlot={false}
+        compact
+      />,
+    );
+    expect(compactSnackHtml).not.toContain('园方标注');
+    expect(compactSnackHtml).not.toContain('辅助消化');
+    expect(compactSnackHtml).toContain('过敏替代：时令香蕉泥或蒸雪梨');
+    expect(compactSnackHtml).toContain('原图文字有截断');
 
     const unservedDinnerHtml = renderToString(
       <MealCard

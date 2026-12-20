@@ -13,7 +13,6 @@ import {
   Moon,
   ShieldAlert,
   Soup,
-  Sparkles,
   Sunrise,
   Utensils,
   Wheat,
@@ -183,8 +182,7 @@ export function MealCard({
           const showLiked =
             !showAllergy && !showDislike && dietary.liked.hasMatch;
           const hasPreferencePill = showAllergy || showDislike || showLiked;
-          const hasMeta =
-            Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
+          const hasMeta = Boolean(dish.allergyAlt) || dish.truncated;
 
           return (
             <li
@@ -288,31 +286,37 @@ export function MealCard({
               ) : null}
 
               {hasMeta ? (
-                <div className={styles.badges}>
+                <div
+                  className={[
+                    styles.badges,
+                    compact ? styles.badgesCompact : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
                   {dish.allergyAlt ? (
-                    <Badge color="amber" size="md" outline>
-                      {`过敏替代：${dish.allergyAlt}`}
-                    </Badge>
-                  ) : null}
-
-                  {dish.note ? (
-                    <Badge
-                      color="teal"
-                      size="md"
-                      icon={<Sparkles size={12} strokeWidth={1.75} />}
+                    <span
+                      className={[styles.metaTag, styles.metaTagAlt].join(' ')}
                     >
-                      {`园方标注：${dish.note}`}
-                    </Badge>
+                      {`过敏替代：${dish.allergyAlt}`}
+                    </span>
                   ) : null}
 
                   {dish.truncated ? (
-                    <Badge
-                      tone="warning"
-                      size="sm"
-                      icon={<AlertTriangle size={12} strokeWidth={1.75} />}
+                    <span
+                      className={[
+                        styles.metaTag,
+                        styles.metaTagTruncated,
+                      ].join(' ')}
                     >
-                      原图文字有截断
-                    </Badge>
+                      <AlertTriangle
+                        size={12}
+                        strokeWidth={1.75}
+                        className={styles.metaTagIcon}
+                        aria-hidden="true"
+                      />
+                      <span>原图文字有截断</span>
+                    </span>
                   ) : null}
                 </div>
               ) : null}
