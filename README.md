@@ -1,6 +1,6 @@
 # Kabu Menu (`kindergarten-menu`) — 宝宝幼儿园每周食谱 H5 / PWA
 
-面向家长与祖辈的开源移动端 H5/PWA 应用：将幼儿园老师每周发在微信群里的密密麻麻食谱图片，通过多模态大模型自动解析为清晰、大字号、支持 `16:00` 智能切日、忌口雷达与每日 `18:00` 微信 / iPhone 推送的结构化食谱应用。
+面向家长与祖辈的开源移动端 H5/PWA 应用：将幼儿园老师每周发在微信群里的密密麻麻食谱图片，通过多模态大模型自动解析为清晰、大字号、支持 `16:00` 智能切日、忌口雷达与每日双时段 iPhone（Bark）家长视角推送的结构化食谱应用。
 
 ## 核心特性
 
@@ -15,10 +15,10 @@
   - 客户端自动修正手机照片 EXIF 方向并无损缩放（`<= 2048px`）；
   - 服务端通过 Vercel AI SDK 调用 `deepseek-flash`（主）与 `kimi-k3`（备），严格 `json_object` + Zod 校验重试，支持 1–7 天弹性周（节假日短周 / 调休 6 天周），绝不脑补截断文字（自动标记 `truncated`）；
   - 解析结果持久化为 `MenuDraft`（7 天 TTL），支持草稿审校、覆盖自动留存 `MenuRevision` 历史与一键回滚。
-- **双通道 `18:00` 晚间推送（`Bark` + `WxPusher`）**：
-  - iPhone 锁屏推送（`Bark`）+ 微信卡片推送（`WxPusher` 主题订阅，无需个人注册微信公众号）；
-  - 自动跳过节假日/周末无明日食谱的日期，数据库 `PushDeliveryLog` 去重防重启重发；
-  - 可选周日 `20:00` 仅推给管理员 `Bark` 的“下周食谱尚未上传”提醒。
+- **Bark iOS 原生双时段家长视角推送**：
+  - 晚间明日食谱预告（默认 `20:00`）与当日放学备餐建议（默认 `15:00`），采用 iOS 三段式锁屏布局（`title` + `subtitle` + `body`），无冗余表情与网络口号，仅在命中过敏原时以单个 `⚠️` 醒目提示；
+  - 自动跳过节假日/周末无食谱的日期，数据库 `PushDeliveryLog` 去重防重启重发；
+  - 可选周日 `19:00` 仅推给管理员 `Bark` 的“下周食谱尚未上传”提醒。
 - **单进程极轻部署**：Node.js 24 原生 `node:sqlite`（WAL 模式 + 零依赖 `VACUUM INTO` 在线热备份），生产内存仅约 `40MB`。
 
 ---
@@ -37,7 +37,7 @@
 │  ├─ Public API (/api/public/*, FamilyPass ?k= gate, sandbox images)  │
 │  ├─ Admin API (/api/admin/*, HMAC cookie, CSRF, Shortcut token)      │
 │  ├─ Vision Parser (Vercel AI SDK: deepseek-flash → kimi-k3 fallback) │
-│  ├─ Push Engine (18:00 Bark + WxPusher scheduler, PushDeliveryLog)   │
+│  ├─ Push Engine (Bark iOS dual-window scheduler, PushDeliveryLog)    │
 │  └─ Persistence (node:sqlite WAL + online VACUUM INTO backup CLI)    │
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ pure TS domain types & rules
@@ -108,27 +108,18 @@ pnpm --filter @kabu-menu/server ai:check -- ./fixtures/demo-menu.png
 | `MAX_DAILY_PARSES` | 否 | `20` | 每日（`Asia/Shanghai`）AI 解析调用次数上限 |
 | `BARK_SERVER_URL` | 否 | `https://api.day.app` | Bark 服务器地址（支持自建 Bark） |
 | `BARK_DEVICE_KEYS` | 否 | — | 家人 iPhone Bark Key，多个用英文逗号分隔 |
-| `BARK_ADMIN_KEYS` | 否 | — | 管理员 iPhone Bark Key（用于周日 `20:00` 漏传提醒） |
-| `WXPUSHER_APP_TOKEN` | 否 | — | WxPusher 应用 `AT_xxx` Token |
-| `WXPUSHER_TOPIC_IDS` | 否 | — | WxPusher 主题数字 ID，多个用英文逗号分隔 |
+| `BARK_ADMIN_KEYS` | 否 | — | 管理员 iPhone Bark Key（用于周日 `19:00` 漏传提醒） |
 | `ICP_NUMBER` / `PSB_NUMBER` / `PSB_CODE` | 否 | 空 | 中国大陆工信部 ICP 与公安联网备案信息（未配置时页脚自动隐藏） |
 
 ---
 
 ## 推送配置指南
 
-### 1. Bark（iPhone 家长锁屏原生推送）
+### Bark（iPhone 家长锁屏原生推送）
 
 1. 在 App Store 安装 **Bark**（支持官方服务器 `https://api.day.app` 或自建）。
 2. 打开 Bark 复制每台 iPhone 的设备 Key，填入 `.env` 的 `BARK_DEVICE_KEYS=key1,key2`；管理员自己的 Key 另填一份到 `BARK_ADMIN_KEYS`。
-3. 登录 `/admin` -> **推送设置** -> 点击**“发送测试推送”**验证锁屏通知与点击跳转。
-
-### 2. WxPusher（爷爷奶奶微信推送，无需注册个人公众号）
-
-1. 打开 [WxPusher 后台](https://wxpusher.zjiecode.com/) 微信扫码登录，新建一个应用获取 `appToken`（形如 `AT_...`）。
-2. 在**主题管理**新建一个主题（如“宝宝每日食谱”），记录数字 `topicId`，并将主题二维码发到家庭微信群。
-3. 爷爷奶奶在微信里长按识别二维码关注即可，后续每天 `18:00` 自动收到排版清晰的明日食谱卡片（放假前夕自动静默不打扰）。
-4. 将 `WXPUSHER_APP_TOKEN` 和 `WXPUSHER_TOPIC_IDS` 填入 `.env`，重启后在 `/admin` 测试推送。
+3. 登录 `/admin` -> **系统设置** -> 点击**“发送测试推送”**验证三段式锁屏通知与点击跳转。
 
 ---
 

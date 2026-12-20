@@ -13,6 +13,7 @@ export interface ResolvedHomeGuide {
   source: 'ai' | 'fallback';
   headline: string;
   summary: string;
+  tomorrowPreview?: string;
   shouldEat: string[];
   avoidOrLess: string[];
   servedDishes: string[];
@@ -151,6 +152,9 @@ export function resolveDayHomeGuide(
       source: 'ai',
       headline: aiAdvice.headline,
       summary: aiAdvice.summary,
+      ...(aiAdvice.tomorrowPreview
+        ? { tomorrowPreview: aiAdvice.tomorrowPreview }
+        : {}),
       shouldEat: [...aiAdvice.shouldEat],
       avoidOrLess: [...aiAdvice.avoidOrLess],
       servedDishes,

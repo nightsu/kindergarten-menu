@@ -89,12 +89,10 @@ AI_FALLBACK_API_KEY=<可选：Kimi API Key>
 AI_FALLBACK_BASE_URL=https://api.moonshot.cn/v1
 AI_FALLBACK_MODEL=kimi-k3
 
-# 每日 18:00 推送（Bark + WxPusher）
+# 每日双时段推送（Bark iOS 原生锁屏推送）
 BARK_SERVER_URL=https://api.day.app
 BARK_DEVICE_KEYS=<家人 iPhone Bark Key，逗号分隔>
 BARK_ADMIN_KEYS=<管理员 iPhone Bark Key>
-WXPUSHER_APP_TOKEN=<WxPusher AppToken>
-WXPUSHER_TOPIC_IDS=<WxPusher 主题 ID，逗号分隔>
 
 # 可选：工信部 ICP 与公安联网备案号（仅保存在服务器本地 .env，勿入库）
 ICP_NUMBER=

@@ -27,8 +27,6 @@ export interface PushEnvConfig {
   barkServerUrl: string;
   barkDeviceKeys: string[];
   barkAdminKeys: string[];
-  wxpusherAppToken: string | null;
-  wxpusherTopicIds: number[];
 }
 
 const DEFAULT_BARK_SERVER_URL = 'https://api.day.app';
@@ -60,22 +58,6 @@ function parseCommaList(raw: string | null): string[] {
     .filter((part) => part.length > 0);
 }
 
-function parsePositiveIntList(raw: string | null): number[] {
-  const result: number[] = [];
-  const seen = new Set<number>();
-  for (const part of parseCommaList(raw)) {
-    if (!/^\d+$/.test(part)) {
-      continue;
-    }
-    const n = Number(part);
-    if (Number.isSafeInteger(n) && n > 0 && !seen.has(n)) {
-      seen.add(n);
-      result.push(n);
-    }
-  }
-  return result;
-}
-
 export function resolvePushEnvConfig(env: ServerEnv): PushEnvConfig {
   const rawBaseUrl = readTrimmedEnv(env, 'PUBLIC_BASE_URL');
   const publicBaseUrl = rawBaseUrl ? rawBaseUrl.replace(/\/+$/, '') : null;
@@ -89,18 +71,11 @@ export function resolvePushEnvConfig(env: ServerEnv): PushEnvConfig {
   const barkDeviceKeys = parseCommaList(readTrimmedEnv(env, 'BARK_DEVICE_KEYS'));
   const barkAdminKeys = parseCommaList(readTrimmedEnv(env, 'BARK_ADMIN_KEYS'));
 
-  const wxpusherAppToken = readTrimmedEnv(env, 'WXPUSHER_APP_TOKEN');
-  const wxpusherTopicIds = parsePositiveIntList(
-    readTrimmedEnv(env, 'WXPUSHER_TOPIC_IDS'),
-  );
-
   return {
     publicBaseUrl,
     barkServerUrl,
     barkDeviceKeys,
     barkAdminKeys,
-    wxpusherAppToken,
-    wxpusherTopicIds,
   };
 }
 
@@ -167,15 +142,6 @@ export class PushEngine {
         adminReminderReady: this.config.barkAdminKeys.length > 0,
         maskedAdminKeys: this.config.barkAdminKeys.map(maskSecret),
       },
-      wxpusher: {
-        configured:
-          this.config.wxpusherAppToken !== null &&
-          this.config.wxpusherTopicIds.length > 0,
-        maskedAppToken: this.config.wxpusherAppToken
-          ? maskSecret(this.config.wxpusherAppToken)
-          : null,
-        topicIds: [...this.config.wxpusherTopicIds],
-      },
       publicBaseUrl: this.config.publicBaseUrl,
     };
   }
@@ -229,7 +195,6 @@ export class PushEngine {
         )
       ) {
         dailyPreview = await this.dispatchDailyPreviewIfNeeded(
-          shanghai.dateStr,
           tomorrowDate,
           nowMs,
         );
@@ -273,21 +238,13 @@ export class PushEngine {
               skipped: true,
               detail: missingDetail,
             },
-            {
-              channel: 'wxpusher',
-              ok: false,
-              skipped: true,
-              detail: missingDetail,
-            },
           ],
         };
       }
 
-      const todayFound = this.findDayByDate(shanghai.dateStr);
       const results = await this.deliverTomorrowPreview({
         tomorrowDay: found.day,
         tomorrowWeek: found.week,
-        todayDay: todayFound?.day ?? null,
         triggerType: 'publish_immediate',
         nowMs,
         fallbackOrigin,
@@ -358,7 +315,6 @@ export class PushEngine {
       const results = await this.deliverTomorrowPreview({
         tomorrowDay: sampleDay,
         tomorrowWeek: sampleWeek,
-        todayDay: null,
         triggerType: 'manual_test',
         nowMs,
         fallbackOrigin,
@@ -405,7 +361,6 @@ export class PushEngine {
       const results = await this.deliverTomorrowPreview({
         tomorrowDay: fallbackTarget.day,
         tomorrowWeek: fallbackTarget.week,
-        todayDay: null,
         triggerType: 'manual_test',
         nowMs,
         fallbackOrigin,
@@ -430,10 +385,6 @@ export class PushEngine {
     const results = await this.deliverTomorrowPreview({
       tomorrowDay: eveningTarget.day,
       tomorrowWeek: eveningTarget.week,
-      todayDay:
-        todayEntry && todayEntry.day.date !== eveningTarget.day.date
-          ? todayEntry.day
-          : null,
       triggerType: 'manual_test',
       nowMs,
       fallbackOrigin,
@@ -470,7 +421,6 @@ export class PushEngine {
   }
 
   private async dispatchDailyPreviewIfNeeded(
-    todayDate: string,
     tomorrowDate: string,
     nowMs: number,
   ): Promise<PushDispatchResponse | null> {
@@ -478,11 +428,9 @@ export class PushEngine {
     if (!tomorrowFound || !dayHasServedDishes(tomorrowFound.day)) {
       return null;
     }
-    const todayFound = this.findDayByDate(todayDate);
     const results = await this.deliverTomorrowPreview({
       tomorrowDay: tomorrowFound.day,
       tomorrowWeek: tomorrowFound.week,
-      todayDay: todayFound?.day ?? null,
       triggerType: 'daily_preview',
       nowMs,
       deduplicateScheduled: true,
@@ -550,7 +498,6 @@ export class PushEngine {
   private async deliverTomorrowPreview(params: {
     tomorrowDay: MenuDay;
     tomorrowWeek: MenuWeek;
-    todayDay: MenuDay | null;
     triggerType: PushTriggerType;
     nowMs: number;
     fallbackOrigin?: string;
@@ -572,7 +519,6 @@ export class PushEngine {
     const formatted = formatTomorrowMenuMessage({
       tomorrowDay: params.tomorrowDay,
       tomorrowWeek: params.tomorrowWeek,
-      todayDay: params.todayDay,
       settings: publicSettings,
       deepLinkUrl,
       titlePrefix: params.titlePrefix,
@@ -653,24 +599,9 @@ export class PushEngine {
             serverUrl: this.config.barkServerUrl,
             deviceKeys: this.config.barkDeviceKeys,
             title: formatted.title,
+            ...(formatted.subtitle ? { subtitle: formatted.subtitle } : {}),
             body: formatted.barkBody,
             group: BARK_GROUP,
-            url: formatted.deepLinkUrl,
-          }),
-      },
-      {
-        channel: 'wxpusher',
-        enabled: pushSettings.wxpusherEnabled,
-        configured:
-          this.config.wxpusherAppToken !== null &&
-          this.config.wxpusherTopicIds.length > 0,
-        send: () =>
-          this.sender.sendWxPusher({
-            appToken: this.config.wxpusherAppToken ?? '',
-            topicIds: this.config.wxpusherTopicIds,
-            summary: formatted.wxPusherSummary,
-            content: formatted.wxPusherHtml,
-            contentType: 2,
             url: formatted.deepLinkUrl,
           }),
       },

@@ -83,6 +83,7 @@ export type MealsRecord = z.infer<typeof MealsRecordSchema>;
 export const HomeAdviceSchema = z.object({
   headline: z.string().trim().min(1).max(48),
   summary: z.string().trim().min(1).max(160),
+  tomorrowPreview: z.string().trim().min(1).max(72).optional(),
   shouldEat: z.array(z.string().trim().min(1).max(80)).min(1).max(4),
   avoidOrLess: z.array(z.string().trim().min(1).max(80)).min(1).max(4),
 });
@@ -172,6 +173,7 @@ export type MenuWeek = z.infer<typeof MenuWeekSchema>;
 
 export const PublicSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1).max(40),
+  childNickname: z.string().trim().max(16).default(''),
   hideSchoolName: z.boolean(),
   cutoffHour: z.number().int().min(0).max(23),
   likedKeywords: z.array(z.string().trim().min(1).max(36)).max(30).default([]),
@@ -279,7 +281,7 @@ export type AdminWeeksListResponse = z.infer<
   typeof AdminWeeksListResponseSchema
 >;
 
-export const PUSH_CHANNELS = ['bark', 'wxpusher'] as const;
+export const PUSH_CHANNELS = ['bark'] as const;
 export const PushChannelSchema = z.enum(PUSH_CHANNELS);
 export type PushChannel = z.infer<typeof PushChannelSchema>;
 
@@ -307,7 +309,6 @@ export const PushSettingsSchema = z.object({
     .regex(HH_MM_RE, '推送时间必须是 24 小时制 HH:mm 格式')
     .default('15:00'),
   barkEnabled: z.boolean().default(true),
-  wxpusherEnabled: z.boolean().default(true),
   sundayReminderEnabled: z.boolean().default(true),
   sundayReminderTime: z
     .string()
@@ -327,18 +328,8 @@ export const BarkChannelStatusSchema = z.object({
 });
 export type BarkChannelStatus = z.infer<typeof BarkChannelStatusSchema>;
 
-export const WxPusherChannelStatusSchema = z.object({
-  configured: z.boolean(),
-  maskedAppToken: z.string().nullable(),
-  topicIds: z.array(z.number().int().positive()),
-});
-export type WxPusherChannelStatus = z.infer<
-  typeof WxPusherChannelStatusSchema
->;
-
 export const PushChannelStatusSchema = z.object({
   bark: BarkChannelStatusSchema,
-  wxpusher: WxPusherChannelStatusSchema,
   publicBaseUrl: z.string().nullable(),
 });
 export type PushChannelStatus = z.infer<typeof PushChannelStatusSchema>;

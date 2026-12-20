@@ -769,6 +769,7 @@ describe('Seam 2: @kabu-menu/server admin auth, CSRF, revisions, settings & Fami
       const pubData = PublicBootstrapResponseSchema.parse(await pubRes.json());
       expect(pubData.settings).toEqual({
         siteTitle: '卡布每日食谱',
+        childNickname: '',
         hideSchoolName: false,
         cutoffHour: 17,
         likedKeywords: [],

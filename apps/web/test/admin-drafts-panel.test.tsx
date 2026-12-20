@@ -135,6 +135,7 @@ const SAMPLE_PUBLISHED_WEEKS: AdminWeekResponse[] = [
 
 const SAMPLE_SETTINGS: PublicSettings = {
   siteTitle: '宝宝每日食谱',
+  childNickname: '小满',
   hideSchoolName: true,
   cutoffHour: 16,
   likedKeywords: ['煎鸡蛋'],
@@ -148,7 +149,6 @@ const SAMPLE_PUSH_SETTINGS: PushSettings = {
   morningPushEnabled: true,
   morningPushTime: '15:00',
   barkEnabled: true,
-  wxpusherEnabled: true,
   sundayReminderEnabled: true,
   sundayReminderTime: '19:00',
   includeFamilyPassInLinks: true,
@@ -162,11 +162,6 @@ const SAMPLE_CHANNEL_STATUS: PushChannelStatus = {
     serverUrl: 'https://api.day.app',
     adminReminderReady: true,
     maskedAdminKeys: ['******'],
-  },
-  wxpusher: {
-    configured: false,
-    maskedAppToken: null,
-    topicIds: [],
   },
   publicBaseUrl: 'https://kabu-menu.ethan-snacks.top',
 };
@@ -205,10 +200,12 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
 
     const updatedSite = mergeSiteSettingsIntoSettings(SAMPLE_SETTINGS, {
       siteTitle: '   ',
+      childNickname: '  豆豆  ',
       cutoffHour: 29,
       hideSchoolName: false,
     });
     expect(updatedSite.siteTitle).toBe('宝宝每日食谱');
+    expect(updatedSite.childNickname).toBe('豆豆');
     expect(updatedSite.cutoffHour).toBe(23);
     expect(updatedSite.hideSchoolName).toBe(false);
     // Saving site settings must keep the dietary profile key identical so backend AI sync is not triggered
@@ -275,6 +272,7 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
       <AdminSystemTab
         siteSettings={{
           siteTitle: SAMPLE_SETTINGS.siteTitle,
+          childNickname: SAMPLE_SETTINGS.childNickname,
           cutoffHour: SAMPLE_SETTINGS.cutoffHour,
           hideSchoolName: SAMPLE_SETTINGS.hideSchoolName,
         }}
@@ -310,11 +308,14 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     expect(html).toContain('当日推送时间');
     expect(html).toContain('站点基础设置');
     expect(html).toContain('站点标题');
+    expect(html).toContain('宝贝昵称（选填）');
     expect(html).toContain('放学切日整点');
     expect(html).toContain('公开页面隐藏幼儿园名称');
     expect(html).toContain('保存站点设置');
     expect(html).toContain('家庭免密分享链接');
     expect(html).toContain('<span>复制家庭免密分享链接</span>');
+    expect(html).toContain('Bark (iOS)');
+    expect(html).not.toContain('WxPusher');
     expect(html).not.toContain('❤️ 爱吃 / 偏爱做法');
     expect(html).not.toContain('🚨 过敏食材（安全红线）');
   });

@@ -180,9 +180,16 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     let updatedWeeks = 0;
     let updatedDrafts = 0;
 
-    const isSuperseded = () =>
-      runId !== activeSyncRunId ||
-      buildDietaryProfileKey(db.getPublicSettings()) !== expectedProfileKey;
+    const isSuperseded = () => {
+      if (runId !== activeSyncRunId) {
+        return true;
+      }
+      const latest = db.getPublicSettings();
+      return (
+        buildDietaryProfileKey(latest) !== expectedProfileKey ||
+        latest.childNickname !== savedSettings.childNickname
+      );
+    };
 
     for (const row of targetWeeks) {
       if (isSuperseded()) {
@@ -200,6 +207,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
           allergyKeywords: savedSettings.allergyKeywords,
           dislikeKeywords: savedSettings.dislikeKeywords,
           likedKeywords: savedSettings.likedKeywords,
+          childNickname: savedSettings.childNickname,
         });
         if (isSuperseded()) {
           return { superseded: true, updatedWeeks, updatedDrafts };
@@ -241,6 +249,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
           allergyKeywords: savedSettings.allergyKeywords,
           dislikeKeywords: savedSettings.dislikeKeywords,
           likedKeywords: savedSettings.likedKeywords,
+          childNickname: savedSettings.childNickname,
         });
         if (isSuperseded()) {
           return { superseded: true, updatedWeeks, updatedDrafts };
@@ -715,6 +724,8 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       const dietaryProfileChanged =
         buildDietaryProfileKey(previousSettings) !==
         buildDietaryProfileKey(parsed.data);
+      const childNicknameChanged =
+        previousSettings.childNickname !== parsed.data.childNickname;
 
       db.savePublicSettings(parsed.data, nowIso);
       const savedSettings = db.getPublicSettings();
@@ -725,7 +736,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         updatedDrafts: 0,
       };
 
-      if (dietaryProfileChanged) {
+      if (dietaryProfileChanged || childNicknameChanged) {
         const aiConfigured =
           !homeAdviceGenerator.isConfigured ||
           homeAdviceGenerator.isConfigured();
@@ -907,6 +918,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
           allergyKeywords: publicSettings.allergyKeywords,
           dislikeKeywords: publicSettings.dislikeKeywords,
           likedKeywords: publicSettings.likedKeywords,
+          childNickname: publicSettings.childNickname,
         });
         return c.json(
           {

@@ -360,6 +360,7 @@ export function createDraftRoutes(deps: DraftRoutesDeps) {
             allergyKeywords: publicSettings.allergyKeywords,
             dislikeKeywords: publicSettings.dislikeKeywords,
             likedKeywords: publicSettings.likedKeywords,
+            childNickname: publicSettings.childNickname,
           });
           finalWeek = enriched.week;
         } catch (adviceErr) {

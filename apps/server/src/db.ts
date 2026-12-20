@@ -19,6 +19,7 @@ import {
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicSettings = {
   siteTitle: '宝宝每日食谱',
+  childNickname: '',
   hideSchoolName: true,
   cutoffHour: 16,
   likedKeywords: [],
@@ -32,7 +33,6 @@ export const DEFAULT_PUSH_SETTINGS: PushSettings = {
   morningPushEnabled: true,
   morningPushTime: '15:00',
   barkEnabled: true,
-  wxpusherEnabled: true,
   sundayReminderEnabled: true,
   sundayReminderTime: '19:00',
   includeFamilyPassInLinks: true,
@@ -440,7 +440,7 @@ export class MenuDatabase {
     const results: PushDeliveryLogEntry[] = [];
     for (const row of rows) {
       if (
-        (row.channel === 'bark' || row.channel === 'wxpusher') &&
+        row.channel === 'bark' &&
         (row.trigger_type === 'daily_preview' ||
           row.trigger_type === 'morning_today' ||
           row.trigger_type === 'missing_upload_reminder' ||

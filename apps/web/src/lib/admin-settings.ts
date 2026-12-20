@@ -8,6 +8,7 @@ export interface AdminDietaryProfile {
 
 export interface AdminSiteSettings {
   siteTitle: string;
+  childNickname: string;
   cutoffHour: number;
   hideSchoolName: boolean;
 }
@@ -67,6 +68,7 @@ export function mergeSiteSettingsIntoSettings(
   return {
     ...current,
     siteTitle: site.siteTitle.trim() || '宝宝每日食谱',
+    childNickname: site.childNickname.trim().slice(0, 16),
     hideSchoolName: site.hideSchoolName,
     cutoffHour: Math.max(0, Math.min(23, Math.trunc(site.cutoffHour))),
   };

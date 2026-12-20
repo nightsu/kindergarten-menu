@@ -44,7 +44,6 @@ const TRIGGER_LABELS: Record<PushDeliveryLogEntry['triggerType'], string> = {
 
 const CHANNEL_LABELS: Record<PushDeliveryLogEntry['channel'], string> = {
   bark: 'Bark (iPhone)',
-  wxpusher: 'WxPusher',
 };
 
 export function AdminSystemTab({
@@ -62,6 +61,9 @@ export function AdminSystemTab({
 }: AdminSystemTabProps) {
   // Site settings
   const [siteTitle, setSiteTitle] = useState(siteSettings.siteTitle);
+  const [childNickname, setChildNickname] = useState(
+    siteSettings.childNickname,
+  );
   const [cutoffHour, setCutoffHour] = useState(siteSettings.cutoffHour);
   const [hideSchoolName, setHideSchoolName] = useState(
     siteSettings.hideSchoolName,
@@ -81,9 +83,6 @@ export function AdminSystemTab({
     pushSettings.morningPushTime,
   );
   const [barkEnabled, setBarkEnabled] = useState(pushSettings.barkEnabled);
-  const [wxpusherEnabled, setWxpusherEnabled] = useState(
-    pushSettings.wxpusherEnabled,
-  );
   const [sundayReminderEnabled, setSundayReminderEnabled] = useState(
     pushSettings.sundayReminderEnabled,
   );
@@ -96,10 +95,12 @@ export function AdminSystemTab({
 
   useEffect(() => {
     setSiteTitle(siteSettings.siteTitle);
+    setChildNickname(siteSettings.childNickname);
     setCutoffHour(siteSettings.cutoffHour);
     setHideSchoolName(siteSettings.hideSchoolName);
   }, [
     siteSettings.siteTitle,
+    siteSettings.childNickname,
     siteSettings.cutoffHour,
     siteSettings.hideSchoolName,
   ]);
@@ -110,7 +111,6 @@ export function AdminSystemTab({
     setMorningPushEnabled(pushSettings.morningPushEnabled);
     setMorningPushTime(pushSettings.morningPushTime);
     setBarkEnabled(pushSettings.barkEnabled);
-    setWxpusherEnabled(pushSettings.wxpusherEnabled);
     setSundayReminderEnabled(pushSettings.sundayReminderEnabled);
     setSundayReminderTime(pushSettings.sundayReminderTime);
     setIncludeFamilyPassInLinks(pushSettings.includeFamilyPassInLinks);
@@ -120,7 +120,6 @@ export function AdminSystemTab({
     pushSettings.morningPushEnabled,
     pushSettings.morningPushTime,
     pushSettings.barkEnabled,
-    pushSettings.wxpusherEnabled,
     pushSettings.sundayReminderEnabled,
     pushSettings.sundayReminderTime,
     pushSettings.includeFamilyPassInLinks,
@@ -133,7 +132,6 @@ export function AdminSystemTab({
       morningPushEnabled,
       morningPushTime,
       barkEnabled,
-      wxpusherEnabled,
       sundayReminderEnabled,
       sundayReminderTime,
       includeFamilyPassInLinks,
@@ -148,6 +146,7 @@ export function AdminSystemTab({
   const performSaveSiteSettings = async () => {
     await onSaveSiteSettings({
       siteTitle: siteTitle.trim() || '宝宝每日食谱',
+      childNickname: childNickname.trim().slice(0, 16),
       hideSchoolName,
       cutoffHour: Math.max(0, Math.min(23, Math.trunc(cutoffHour))),
     });
@@ -176,7 +175,7 @@ export function AdminSystemTab({
         header={
           <div className={styles.brickHeader}>
             <h2 className={styles.brickTitle}>每日双时段推送 (北京时间)</h2>
-            <span className={styles.brickMeta}>Bark · WxPusher</span>
+            <span className={styles.brickMeta}>Bark (iOS)</span>
           </div>
         }
       >
@@ -250,20 +249,6 @@ export function AdminSystemTab({
               aria-labelledby="sw-bark"
               checked={barkEnabled}
               onCheckedChange={setBarkEnabled}
-            />
-          </div>
-
-          <div className={styles.row}>
-            <div className={styles.rowCopy}>
-              <p id="sw-wxpusher" className={styles.rowTitle}>
-                WxPusher 通道
-              </p>
-              <p className={styles.rowDesc}>向已关注的主题订阅者群发排版卡片</p>
-            </div>
-            <Switch
-              aria-labelledby="sw-wxpusher"
-              checked={wxpusherEnabled}
-              onCheckedChange={setWxpusherEnabled}
             />
           </div>
 
@@ -398,38 +383,13 @@ export function AdminSystemTab({
               <p className={styles.rowDesc}>未配置 BARK_DEVICE_KEYS</p>
             )}
           </div>
-
-          <div className={styles.channelCard}>
-            <div className={styles.channelHeader}>
-              <span className={styles.channelName}>WxPusher</span>
-              <Badge
-                tone={channelStatus.wxpusher.configured ? 'success' : 'neutral'}
-                dot
-                pill
-              >
-                {channelStatus.wxpusher.configured ? '已配置' : '未配置'}
-              </Badge>
-            </div>
-            {channelStatus.wxpusher.configured ? (
-              <p className={styles.rowDesc}>
-                Topic IDs:{' '}
-                <span className={styles.mono}>
-                  {channelStatus.wxpusher.topicIds.join(', ')}
-                </span>
-              </p>
-            ) : (
-              <p className={styles.rowDesc}>
-                未配置 WXPUSHER_APP_TOKEN / TOPIC_IDS
-              </p>
-            )}
-          </div>
         </div>
 
         {recentLogs.length === 0 ? (
           <EmptyState
             icon={<BellRing size={22} strokeWidth={1.75} />}
             title="暂无推送记录"
-            description="点击上方的「发送测试推送」，即可验证手机锁屏与卡片通知是否畅通。"
+            description="点击上方的「发送测试推送」，即可验证 iPhone 锁屏通知是否畅通。"
           />
         ) : (
           <ul className={styles.logList}>
@@ -485,6 +445,14 @@ export function AdminSystemTab({
             value={siteTitle}
             onChange={(e) => setSiteTitle(e.target.value)}
             description="首页顶部与桌面图标标题"
+          />
+          <Input
+            label="宝贝昵称（选填）"
+            maxLength={16}
+            value={childNickname}
+            onChange={(e) => setChildNickname(e.target.value)}
+            placeholder="例如：小满（留空则默认称呼小朋友）"
+            description="用于 Bark 推送与回家营养建议的自然称呼"
           />
           <NumberField
             label="放学切日整点"

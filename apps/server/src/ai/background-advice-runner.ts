@@ -306,6 +306,7 @@ export class BackgroundAdviceRunner {
         allergyKeywords: settings.allergyKeywords,
         dislikeKeywords: settings.dislikeKeywords,
         likedKeywords: settings.likedKeywords,
+        childNickname: settings.childNickname,
       })
       .then((enriched) => {
         if (this.cancelled || runGen !== this.generation) {
@@ -535,6 +536,7 @@ export class BackgroundAdviceRunner {
         allergyKeywords: settings.allergyKeywords,
         dislikeKeywords: settings.dislikeKeywords,
         likedKeywords: settings.likedKeywords,
+        childNickname: settings.childNickname,
       })
       .then((enriched) => {
         if (this.cancelled || runGen !== this.generation) {

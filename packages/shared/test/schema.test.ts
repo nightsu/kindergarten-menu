@@ -164,15 +164,35 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     expect(MenuWeekSchema.safeParse(mismatchedEnd).success).toBe(false);
   });
 
-  it('trims PublicSettings siteTitle and dislikeKeywords', () => {
+  it('trims PublicSettings siteTitle, childNickname, and dislikeKeywords', () => {
     const parsed = PublicSettingsSchema.parse({
       siteTitle: '  宝宝食谱  ',
+      childNickname: '  小满  ',
       hideSchoolName: false,
       cutoffHour: 17,
       dislikeKeywords: [' 菠萝 ', '凤梨'],
     });
     expect(parsed.siteTitle).toBe('宝宝食谱');
+    expect(parsed.childNickname).toBe('小满');
     expect(parsed.dislikeKeywords).toEqual(['菠萝', '凤梨']);
+
+    const defaulted = PublicSettingsSchema.parse({
+      siteTitle: '宝宝食谱',
+      hideSchoolName: true,
+      cutoffHour: 16,
+      dislikeKeywords: [],
+    });
+    expect(defaulted.childNickname).toBe('');
+
+    expect(
+      PublicSettingsSchema.safeParse({
+        siteTitle: '宝宝食谱',
+        childNickname: '字'.repeat(17),
+        hideSchoolName: true,
+        cutoffHour: 16,
+        dislikeKeywords: [],
+      }).success,
+    ).toBe(false);
     expect(
       PublicSettingsSchema.safeParse({
         siteTitle: '   ',
@@ -198,7 +218,7 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     ).toBe('2026-12-21');
   });
 
-  it('validates PushSettingsSchema HH:mm 24-hour times and defaults', () => {
+  it('validates PushSettingsSchema HH:mm 24-hour times, defaults, and strips legacy wxpusherEnabled', () => {
     const valid = PushSettingsSchema.parse({
       dailyPushEnabled: true,
       dailyPushTime: '18:00',
@@ -210,6 +230,7 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     });
     expect(valid.dailyPushTime).toBe('18:00');
     expect(valid.sundayReminderTime).toBe('20:00');
+    expect('wxpusherEnabled' in valid).toBe(false);
 
     expect(
       PushSettingsSchema.safeParse({
@@ -235,6 +256,7 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     const validAdvice = HomeAdviceSchema.parse({
       headline: '  宜补清蒸鱼虾与绿叶菜 · 少吃猪肉重油  ',
       summary: '今日在园主菜以猪肉和谷物为主，水产蛋白与深色绿叶菜偏少。',
+      tomorrowPreview: '  午餐有小满爱吃的板栗烧鸡块，全天碳水偏多，明晚少做主食  ',
       shouldEat: [
         '清蒸鲈鱼或白灼虾（补优质水产蛋白与 DHA）',
         '蒜蓉西兰花或清炒菠菜（补深色绿叶菜维 C）',
@@ -242,6 +264,9 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
       avoidOrLess: ['今晚尽量少吃油炸或红烧猪肉类主菜，避免重复'],
     });
     expect(validAdvice.headline).toBe('宜补清蒸鱼虾与绿叶菜 · 少吃猪肉重油');
+    expect(validAdvice.tomorrowPreview).toBe(
+      '午餐有小满爱吃的板栗烧鸡块，全天碳水偏多，明晚少做主食',
+    );
     expect(validAdvice.shouldEat).toHaveLength(2);
 
     // Rejects empty shouldEat or oversized headline

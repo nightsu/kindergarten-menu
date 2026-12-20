@@ -786,6 +786,35 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
       });
       expect(populateSpy).not.toHaveBeenCalled();
 
+      // 1b. Updating childNickname DOES trigger AI sync while keeping buildDietaryProfileKey unchanged
+      const nicknameRes = await app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          ...currentSettings,
+          siteTitle: '宝宝每日食谱 · 新标题',
+          childNickname: '豆豆',
+          cutoffHour: 17,
+        }),
+      });
+      expect(nicknameRes.status).toBe(200);
+      const nicknameBody = (await nicknameRes.json()) as {
+        settings: { childNickname: string };
+        dietarySync: {
+          triggered: boolean;
+          updatedWeeks: number;
+          updatedDrafts: number;
+        };
+      };
+      expect(nicknameBody.settings.childNickname).toBe('豆豆');
+      expect(nicknameBody.dietarySync).toEqual({
+        triggered: true,
+        updatedWeeks: 1,
+        updatedDrafts: 1,
+      });
+      populateSpy.mockClear();
+      syncedWeeks.length = 0;
+
       // 2. Updating dietary keywords syncs current week + active draft, skips old historical week, preserves revision=1
       const dietaryRes = await app.request('/api/admin/settings', {
         method: 'PUT',
@@ -1826,5 +1855,126 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
     } finally {
       close();
     }
+  });
+
+  it('passes childNickname into prompts, sanitizes stray emojis/slogans in tomorrowPreview, and triggers AI sync when childNickname changes', async () => {
+    let capturedUserPrompt = '';
+    const gen = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'test',
+          apiKey: 'k',
+          baseUrl: 'http://localhost',
+          model: 'test-model',
+        },
+        fallback: null,
+      },
+      async (req) => {
+        capturedUserPrompt = req.userPrompt;
+        return JSON.stringify({
+          days: {
+            '2026-12-14': {
+              headline: '🥗 宜补绿叶菜',
+              summary: '😄 今日在园主食充足（干饭开心日）。',
+              tomorrowPreview:
+                '🌙 午餐有小满爱吃的清蒸鳕鱼（干饭开心日），全天碳水偏多，明晚少做主食',
+              shouldEat: ['🥦 清炒油菜'],
+              avoidOrLess: ['🚫 少吃油炸'],
+            },
+          },
+          dishAlerts: {},
+        });
+      },
+    );
+
+    const week: MenuWeek = {
+      schemaVersion: 1,
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-14',
+      headerDateText: null,
+      schoolName: null,
+      days: [
+        {
+          date: '2026-12-14',
+          weekday: 1,
+          meals: {
+            breakfast: [
+              { name: '小米粥', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: [
+              { name: '清蒸鳕鱼', allergyAlt: null, note: null, truncated: false },
+            ],
+            afternoon_snack: null,
+            dinner: null,
+          },
+        },
+      ],
+    };
+
+    const result = await gen.populateWeekAdvice({
+      week,
+      allergyKeywords: [],
+      dislikeKeywords: ['菠萝'],
+      likedKeywords: ['清蒸鳕鱼'],
+      childNickname: '小满',
+    });
+
+    expect(capturedUserPrompt).toContain('小朋友昵称：小满');
+    const advice = result.week.days[0]?.homeAdvice;
+    expect(advice?.headline).toBe('宜补绿叶菜');
+    expect(advice?.summary).toBe('今日在园主食充足。');
+    expect(advice?.tomorrowPreview).toBe(
+      '午餐有小满爱吃的清蒸鳕鱼，全天碳水偏多，明晚少做主食',
+    );
+    expect(advice?.shouldEat).toEqual(['清炒油菜']);
+    expect(advice?.avoidOrLess).toEqual(['少吃油炸']);
+
+    // Rejects & retries if an AI field becomes empty after stripping emojis/slogans (never falls back to raw emoji/slogan string)
+    let retryAttempt = 0;
+    const retryOnEmojiOnly = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'test',
+          apiKey: 'k',
+          baseUrl: 'http://localhost',
+          model: 'test-model',
+        },
+        fallback: null,
+      },
+      async () => {
+        retryAttempt += 1;
+        if (retryAttempt === 1) {
+          return JSON.stringify({
+            days: {
+              '2026-12-14': {
+                headline: '😄🌙（干饭开心日）',
+                summary: '今日在园主食充足。',
+                shouldEat: ['清炒油菜'],
+                avoidOrLess: ['少吃油炸'],
+              },
+            },
+            dishAlerts: {},
+          });
+        }
+        return JSON.stringify({
+          days: {
+            '2026-12-14': {
+              headline: '宜补清炒时蔬',
+              summary: '今日在园主食充足。',
+              shouldEat: ['清炒油菜'],
+              avoidOrLess: ['少吃油炸'],
+            },
+          },
+          dishAlerts: {},
+        });
+      },
+    );
+    const retriedRes = await retryOnEmojiOnly.populateWeekAdvice({
+      week,
+      dislikeKeywords: [],
+    });
+    expect(retriedRes.retried).toBe(true);
+    expect(retriedRes.week.days[0]?.homeAdvice?.headline).toBe('宜补清炒时蔬');
   });
 });

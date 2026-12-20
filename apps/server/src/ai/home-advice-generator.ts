@@ -11,6 +11,8 @@ import {
   dayHasServedDishes,
   expandAllergyKeywordsWithDerivatives,
   matchDislikes,
+  sanitizePushPlainText,
+  sanitizePushPlainTextList,
   type DishConflictResolution,
   type DishDietaryFlags,
   type DishItem,
@@ -30,6 +32,7 @@ export interface PopulateWeekAdviceInput {
   allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
   likedKeywords?: readonly string[];
+  childNickname?: string;
 }
 
 export interface PopulateWeekAdviceResult {
@@ -178,12 +181,13 @@ function buildSystemPrompt(): string {
     '   - ⚖️ 正负偏好冲突裁决（conflictResolution）：若某道未命中过敏的菜品同时命中 likedKeywords 与 dislikeKeywords，必须同时输出 likedHits 与 dislikeHits，并依据儿童进食的物理可分离性与味道浸染程度填写 conflictResolution：',
     '     • "maybe_liked"：配料成块易于挑出，或爱吃的主菜占主导可带飞进食（例如「鹌鹑蛋红烧肉」「胡萝卜片炒肉」「土豆炖牛腩」）；',
     '     • "maybe_disliked"：不爱吃的配料被切碎混拌难以挑净，或酱汁/酸甜气味完全浸染整道菜、或做法本身排斥（例如「香菜碎拌牛肉」「菠萝咕咾肉」「芹菜猪肉水饺」）。',
-    '5. 每个有菜品的日期在 days 中必须输出完整四字段：',
-    '   - headline：单行精炼总结（不超过 36 字，不带前缀标签，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
+    '5. 每个有菜品的日期在 days 中必须输出完整五字段（所有文本字段禁止包含任何 emoji 表情符号、颜文字或“干饭开心日 / 干饭人 / 冲鸭”等网络口号）：',
+    '   - headline：单行精炼总结（不超过 36 字，不带前缀标签与 emoji，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
     '   - summary：今日在园营养速览（1 句话，不超过 120 字，说明在园已覆盖的营养与偏少部分）；',
+    '   - tomorrowPreview：家长视角的前一晚锁屏预告副标题（单行纯文本，不超过 55 字，最多 72 字；用自然温和的口吻概括明天看点：优先点出小朋友爱吃的正餐硬菜、可能挑食没吃饱的正餐、以及全天碳水/主食偏多或肉菜充足等结构观察，例如“午餐有小满爱吃的板栗烧鸡块，全天粥包糕饭碳水偏多，明晚少做主食”）；',
     '   - shouldEat：回家建议补充数组（2-3 条，每条不超过 60 字，包含 1-2 个晚餐菜品思路和 1 个放学加餐建议）；',
     '   - avoidOrLess：今晚尽量少吃/避重数组（1-3 条，每条不超过 60 字，基于当日园内已吃食材提醒避重或控油糖）。',
-    '6. 仅使用“宝宝”“小朋友”等中性称呼，不要编造任何真实姓名或幼儿园名称。',
+    '6. 若输入提供了「小朋友昵称」，可在 tomorrowPreview 或 summary 中自然称呼（不必每句硬塞）；未提供时仅使用“小朋友”“宝宝”等中性称呼，绝不编造未提供的真实姓名或幼儿园名称。',
   ].join('\n');
 }
 
@@ -216,24 +220,30 @@ function buildUserPrompt(
   allergyKeywords: readonly string[],
   dislikeKeywords: readonly string[],
   likedKeywords: readonly string[],
+  childNickname?: string,
   validationFeedback?: string,
 ): string {
   const menuSummary = servedDays.map(formatDayMealsForPrompt).join('\n\n');
+  const trimmedNickname = (childNickname ?? '').trim();
+  const nicknameLine = trimmedNickname
+    ? `小朋友昵称：${trimmedNickname}（可在 tomorrowPreview / summary 中自然称呼，不必每句硬塞）`
+    : '未设置小朋友昵称（请自然省略称呼或使用“小朋友”）。';
   const likedLine =
     likedKeywords.length > 0
-      ? `❤️ 宝宝爱吃/偏爱做法（在 dishAlerts 中标出 likedHits；若园内正餐命中不爱吃/过敏，shouldEat 优先从中挑选不重复的安全菜品补餐）：${likedKeywords.join('、')}`
+      ? `宝宝爱吃/偏爱做法（在 dishAlerts 中标出 likedHits；若园内正餐命中不爱吃/过敏，shouldEat 优先从中挑选不重复的安全菜品补餐）：${likedKeywords.join('、')}`
       : '家长未设置爱吃清单。';
   const allergiesLine =
     allergyKeywords.length > 0
-      ? `🚨 宝宝过敏食材红线（绝对禁止在 headline 和 shouldEat 中推荐，且必须同时规避其同源衍生食材，如牛奶→酸奶/奶酪/黄油/芝士、虾→虾皮/虾滑、花生→花生酱/坚果碎；并在 dishAlerts 标出 allergyHits）：${allergyKeywords.join('、')}`
+      ? `宝宝过敏食材红线（绝对禁止在 headline 和 shouldEat 中推荐，且必须同时规避其同源衍生食材，如牛奶→酸奶/奶酪/黄油/芝士、虾→虾皮/虾滑、花生→花生酱/坚果碎；并在 dishAlerts 标出 allergyHits）：${allergyKeywords.join('、')}`
       : '家长未设置过敏食材。';
   const dislikesLine =
     dislikeKeywords.length > 0
-      ? `😣 宝宝不爱吃/挑食做法（禁止在 headline 和 shouldEat 中推荐；若在园主菜含此食材或做法，请提示放学与晚餐补餐，并在 dishAlerts 标出 dislikeHits）：${dislikeKeywords.join('、')}`
+      ? `宝宝不爱吃/挑食做法（禁止在 headline 和 shouldEat 中推荐；若在园主菜含此食材或做法，请提示放学与晚餐补餐，并在 dishAlerts 标出 dislikeHits）：${dislikeKeywords.join('、')}`
       : '家长未设置不爱吃食材。';
 
   const exampleDate = servedDays[0]?.date ?? '2026-12-14';
   const exampleDishKey = `${exampleDate}:breakfast:0`;
+  const exampleNick = trimmedNickname || '小朋友';
   const exampleJson = JSON.stringify(
     {
       days: {
@@ -241,6 +251,7 @@ function buildUserPrompt(
           headline: '宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉',
           summary:
             '今日在园主菜以猪肉和碳水为主，水产优质蛋白与深色绿叶菜偏少。',
+          tomorrowPreview: `午餐有${exampleNick}爱吃的板栗烧鸡块，全天粥包糕饭碳水偏多，明晚少做主食`,
           shouldEat: [
             '清蒸鲈鱼或白灼虾（补优质水产蛋白与 DHA）',
             '蒜蓉西兰花或清炒菠菜（补深色绿叶菜维 C）',
@@ -268,7 +279,8 @@ function buildUserPrompt(
   );
 
   const parts = [
-    '请根据以下在园每日食谱与三轨饮食档案，生成对应的回家营养搭配建议（days）与稀疏菜品语义打标（dishAlerts）json 对象：',
+    '请根据以下在园每日食谱与三轨饮食档案，生成对应的回家营养搭配建议（days，含 tomorrowPreview）与稀疏菜品语义打标（dishAlerts）json 对象（所有文案禁止包含 emoji）：',
+    nicknameLine,
     likedLine,
     dislikesLine,
     allergiesLine,
@@ -468,13 +480,45 @@ function parseAndValidateAdvice(
 
   const byDate: Record<string, HomeAdvice> = {};
   const missing: string[] = [];
+  const emptyAfterSanitize: string[] = [];
   for (const date of servedDates) {
     const entry = envelope.data.days[date];
     if (!entry) {
       missing.push(date);
     } else {
-      byDate[date] = entry;
+      const cleanHeadline = sanitizePushPlainText(entry.headline);
+      const cleanSummary = sanitizePushPlainText(entry.summary);
+      const cleanPreview = entry.tomorrowPreview
+        ? sanitizePushPlainText(entry.tomorrowPreview)
+        : '';
+      const cleanShouldEat = sanitizePushPlainTextList(entry.shouldEat);
+      const cleanAvoid = sanitizePushPlainTextList(entry.avoidOrLess);
+
+      if (
+        !cleanHeadline ||
+        !cleanSummary ||
+        cleanShouldEat.length === 0 ||
+        cleanAvoid.length === 0
+      ) {
+        emptyAfterSanitize.push(date);
+        continue;
+      }
+
+      byDate[date] = {
+        headline: cleanHeadline,
+        summary: cleanSummary,
+        ...(cleanPreview ? { tomorrowPreview: cleanPreview.slice(0, 72) } : {}),
+        shouldEat: cleanShouldEat,
+        avoidOrLess: cleanAvoid,
+      };
     }
+  }
+
+  if (emptyAfterSanitize.length > 0) {
+    return {
+      ok: false,
+      feedback: `以下日期的营养建议字段在去除表情符号与网络口号后为空，请输出平实纯中文内容：${emptyAfterSanitize.join(', ')}`,
+    };
   }
 
   if (missing.length > 0) {
@@ -835,6 +879,7 @@ export class OpenAICompatibleHomeAdviceGenerator
     allergyKeywords: readonly string[],
     dislikeKeywords: readonly string[],
     likedKeywords: readonly string[],
+    childNickname?: string,
     validationFeedback?: string,
   ): Promise<
     | {
@@ -857,6 +902,7 @@ export class OpenAICompatibleHomeAdviceGenerator
           allergyKeywords,
           dislikeKeywords,
           likedKeywords,
+          childNickname,
           validationFeedback,
         ),
         maxOutputTokens:
@@ -911,6 +957,7 @@ export class OpenAICompatibleHomeAdviceGenerator
     const allergyKeywords = input.allergyKeywords ?? [];
     const dislikeKeywords = input.dislikeKeywords;
     const likedKeywords = input.likedKeywords ?? [];
+    const childNickname = input.childNickname;
     const profileHash = buildDietaryProfileKey({
       allergyKeywords,
       dislikeKeywords,
@@ -968,6 +1015,7 @@ export class OpenAICompatibleHomeAdviceGenerator
         allergyKeywords,
         dislikeKeywords,
         likedKeywords,
+        childNickname,
       );
       if (first.ok) {
         return {
@@ -986,6 +1034,7 @@ export class OpenAICompatibleHomeAdviceGenerator
           allergyKeywords,
           dislikeKeywords,
           likedKeywords,
+          childNickname,
           first.feedback,
         );
         if (retry.ok) {
@@ -1007,6 +1056,7 @@ export class OpenAICompatibleHomeAdviceGenerator
         allergyKeywords,
         dislikeKeywords,
         likedKeywords,
+        childNickname,
         primary ? lastFeedback : undefined,
       );
       if (fallbackAttempt.ok) {

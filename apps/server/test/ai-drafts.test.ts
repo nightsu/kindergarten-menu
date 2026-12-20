@@ -14,7 +14,6 @@ import { MenuDatabase } from '../src/db.js';
 import type {
   BarkPushPayload,
   PushSenderPort,
-  WxPusherPayload,
 } from '../src/push/adapters.js';
 
 const tempDirs: string[] = [];
@@ -809,15 +808,10 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
     // Sunday 2026-12-13 20:30 Asia/Shanghai -> tomorrow is Monday 2026-12-14 (has 菠萝咕咾肉!)
     let nowMs = Date.parse('2026-12-13T20:30:00+08:00');
     const barkCalls: BarkPushPayload[] = [];
-    const wxCalls: WxPusherPayload[] = [];
 
     const fakePushSender: PushSenderPort = {
       sendBark: async (input) => {
         barkCalls.push(input);
-        return { ok: true, detail: 'ok' };
-      },
-      sendWxPusher: async (input) => {
-        wxCalls.push(input);
         return { ok: true, detail: 'ok' };
       },
     };
@@ -849,8 +843,6 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
         PUBLIC_BASE_URL: 'https://kabu-menu.example.com',
         BARK_SERVER_URL: 'https://api.day.app',
         BARK_DEVICE_KEYS: 'parent-key-1',
-        WXPUSHER_APP_TOKEN: 'AT_test_token_123456',
-        WXPUSHER_TOPIC_IDS: '9988',
       },
     });
 
@@ -892,19 +884,17 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
       expect(fs.readdirSync(uploadsDir).length).toBe(1);
       expect(fs.readdirSync(draftsDir).length).toBe(0);
 
-      // PushEngine immediately dispatched tomorrow's (2026-12-14) preview to both Bark & WxPusher
+      // PushEngine immediately dispatched tomorrow's (2026-12-14) preview to Bark
       expect(published.pushDispatch?.targetDate).toBe('2026-12-14');
       expect(barkCalls).toHaveLength(1);
-      expect(barkCalls[0]?.title).toContain('☹️');
+      expect(barkCalls[0]?.title).toBe('明日周一食谱预告 · 12/14');
+      expect(barkCalls[0]?.subtitle).toContain('菠萝咕咾肉可能不爱吃');
       expect(barkCalls[0]?.body).toContain('菠萝咕咾肉');
-      expect(wxCalls).toHaveLength(1);
-      expect(wxCalls[0]?.content).toContain('菠萝咕咾肉');
 
       // 3. Subsequent scheduled tick at 18:00/20:30 window must NOT double-send (deduplicated via daily_preview)
       nowMs = Date.parse('2026-12-13T18:00:00+08:00');
       await pushEngine.runScheduledTick(nowMs);
       expect(barkCalls).toHaveLength(1);
-      expect(wxCalls).toHaveLength(1);
     } finally {
       close();
     }

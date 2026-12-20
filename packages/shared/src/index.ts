@@ -43,6 +43,14 @@ export {
 } from './home-guide.js';
 export type { ResolvedHomeGuide } from './home-guide.js';
 
+export {
+  buildDeterministicTomorrowPreview,
+  resolveTomorrowPreviewSubtitle,
+  sanitizePushPlainText,
+  sanitizePushPlainTextList,
+} from './parent-push-note.js';
+export type { SanitizePushPlainTextOptions } from './parent-push-note.js';
+
 export { getActiveMealSlot, resolveTargetView } from './schedule.js';
 export type {
   TargetResolution,
@@ -90,7 +98,6 @@ export {
   PushSettingsSchema,
   PushTriggerTypeSchema,
   WeekSummarySchema,
-  WxPusherChannelStatusSchema,
 } from './schema.js';
 export type {
   AdminBootstrapResponse,
@@ -128,5 +135,4 @@ export type {
   PushSettings,
   PushTriggerType,
   WeekSummary,
-  WxPusherChannelStatus,
 } from './schema.js';

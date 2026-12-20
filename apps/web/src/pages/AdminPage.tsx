@@ -131,7 +131,7 @@ function formatPushDispatchSummary(
   const summary = dispatch.results
     .map(
       (r) =>
-        `${r.channel === 'bark' ? 'Bark' : 'WxPusher'}: ${r.ok ? '成功' : r.skipped ? '跳过' : '失败'}`,
+        `Bark: ${r.ok ? '成功' : r.skipped ? '跳过' : '失败'}`,
     )
     .join(' / ');
   return `，立即推送结果：${summary}`;
@@ -946,6 +946,7 @@ export default function AdminPage() {
               <AdminSystemTab
                 siteSettings={{
                   siteTitle: bootstrap.settings.siteTitle,
+                  childNickname: bootstrap.settings.childNickname,
                   cutoffHour: bootstrap.settings.cutoffHour,
                   hideSchoolName: bootstrap.settings.hideSchoolName,
                 }}
