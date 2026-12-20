@@ -13,12 +13,12 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Alert } from '@/components/arc/alert/alert';
-import { Badge } from '@/components/arc/badge/badge';
-import { Button } from '@/components/arc/button/button';
-import { Dialog, DialogContent } from '@/components/arc/dialog/dialog';
-import { Input } from '@/components/arc/input/input';
-import SegmentedControl from '@/components/arc/segmented-control/segmented-control';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import SegmentedControl from '@/components/ui/segmented-control';
 import {
   DISH_CATEGORY_LABELS,
   MEAL_SLOTS,

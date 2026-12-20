@@ -7,7 +7,7 @@ import {
   RotateCcw,
   Sun,
 } from 'lucide-react';
-import { Button } from '@/components/arc/button/button';
+import { Button } from '@/components/ui/button';
 import type {
   MenuDay,
   MenuWeek,

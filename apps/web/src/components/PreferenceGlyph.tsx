@@ -1,11 +1,4 @@
-import {
-  Frown,
-  Laugh,
-  Meh,
-  ShieldAlert,
-  Smile,
-  type LucideIcon,
-} from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -16,7 +9,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Badge } from '@/components/arc/badge/badge';
+import { Badge } from '@/components/ui/badge';
 import type { DietaryMatchResult, DietaryVerdict } from '@kabu-menu/shared';
 import styles from './PreferenceGlyph.module.css';
 
@@ -27,15 +20,153 @@ export interface PreferenceGlyphProps {
 
 type FaceVerdict = Exclude<DietaryVerdict, 'neutral' | 'allergy'>;
 
-const FACE_VERDICT_META: Record<
-  FaceVerdict,
-  { Icon: LucideIcon; toneClass: string }
-> = {
-  liked: { Icon: Laugh, toneClass: styles.toneLiked ?? '' },
-  maybe_liked: { Icon: Smile, toneClass: styles.toneMaybeLiked ?? '' },
-  maybe_disliked: { Icon: Meh, toneClass: styles.toneMaybeDisliked ?? '' },
-  disliked: { Icon: Frown, toneClass: styles.toneDisliked ?? '' },
+interface LegoMinifigFaceSpec {
+  base: string;
+  edge: string;
+  studHighlight: string;
+  ink: string;
+}
+
+const LEGO_FACE_PALETTE: Record<FaceVerdict, LegoMinifigFaceSpec> = {
+  liked: {
+    base: '#F23D6B',
+    edge: '#B01642',
+    studHighlight: '#FF9EB5',
+    ink: '#FFFFFF',
+  },
+  maybe_liked: {
+    base: '#2E9E5B',
+    edge: '#1E7340',
+    studHighlight: '#8CE6B0',
+    ink: '#FFFFFF',
+  },
+  maybe_disliked: {
+    base: '#F4B400',
+    edge: '#BA8200',
+    studHighlight: '#FFE58F',
+    ink: '#382600',
+  },
+  disliked: {
+    base: '#56667F',
+    edge: '#374357',
+    studHighlight: '#9AA9C2',
+    ink: '#FFFFFF',
+  },
 };
+
+function LegoPreferenceStudSvg({
+  verdict,
+  pixelSize,
+}: {
+  verdict: FaceVerdict;
+  pixelSize: number;
+}) {
+  const palette = LEGO_FACE_PALETTE[verdict];
+
+  return (
+    <svg
+      width={pixelSize}
+      height={pixelSize}
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      data-lego-face={verdict}
+      className={styles.studSvg}
+    >
+      {/* Top LEGO Head Stud */}
+      <rect x="9.5" y="1.5" width="9" height="4" rx="1.8" fill={palette.edge} />
+      <rect x="9.5" y="1" width="9" height="3.2" rx="1.6" fill={palette.base} />
+      <rect
+        x="11"
+        y="1.7"
+        width="6"
+        height="1"
+        rx="0.5"
+        fill={palette.studHighlight}
+        opacity="0.8"
+      />
+
+      {/* 3D LEGO Minifig Head Block (extruded bottom lip + main face + top specular highlight) */}
+      <rect x="3" y="6.5" width="22" height="19.5" rx="6.5" fill={palette.edge} />
+      <rect x="3" y="4.5" width="22" height="19" rx="6.5" fill={palette.base} />
+      <rect
+        x="6.5"
+        y="6.2"
+        width="15"
+        height="1.6"
+        rx="0.8"
+        fill="#FFFFFF"
+        opacity={verdict === 'maybe_disliked' ? '0.45' : '0.34'}
+      />
+
+      {verdict === 'liked' ? (
+        <>
+          <path
+            d="M8.2 13.2C9 11.4 11 11.4 11.8 13.2"
+            stroke={palette.ink}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M16.2 13.2C17 11.4 19 11.4 19.8 13.2"
+            stroke={palette.ink}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M9.3 15.8H18.7C18.7 19.1 16.6 20.8 14 20.8C11.4 20.8 9.3 19.1 9.3 15.8Z"
+            fill={palette.ink}
+          />
+        </>
+      ) : verdict === 'maybe_liked' ? (
+        <>
+          <circle cx="10" cy="12.8" r="1.75" fill={palette.ink} />
+          <circle cx="18" cy="12.8" r="1.75" fill={palette.ink} />
+          <path
+            d="M9.6 16.8C11.2 19.3 16.8 19.3 18.4 16.8"
+            stroke={palette.ink}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        </>
+      ) : verdict === 'maybe_disliked' ? (
+        <>
+          <circle cx="10" cy="13" r="1.65" fill={palette.ink} />
+          <circle cx="18" cy="13" r="1.65" fill={palette.ink} />
+          <path
+            d="M9 18.2C10.4 16.9 12.1 19.5 14 18.2C15.9 16.9 17.6 19.5 19 18.2"
+            stroke={palette.ink}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </>
+      ) : (
+        <>
+          <path
+            d="M8.4 11.1L11.6 12"
+            stroke={palette.ink}
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+          <path
+            d="M19.6 11.1L16.4 12"
+            stroke={palette.ink}
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+          <circle cx="10.2" cy="14.2" r="1.45" fill={palette.ink} />
+          <circle cx="17.8" cy="14.2" r="1.45" fill={palette.ink} />
+          <path
+            d="M9.8 19.6C11.3 17.3 16.7 17.3 18.2 19.6"
+            stroke={palette.ink}
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
 
 export const POPOVER_MARGIN = 8;
 export const POPOVER_GAP = 6;
@@ -133,7 +264,9 @@ export function PreferenceGlyph({ match, size = 'md' }: PreferenceGlyphProps) {
     const timer = window.setTimeout(() => setOpen(false), 2800);
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      const inWrap = Boolean(wrapRef.current && target && wrapRef.current.contains(target));
+      const inWrap = Boolean(
+        wrapRef.current && target && wrapRef.current.contains(target),
+      );
       const inPopover = Boolean(
         popoverRef.current && target && popoverRef.current.contains(target),
       );
@@ -165,7 +298,7 @@ export function PreferenceGlyph({ match, size = 'md' }: PreferenceGlyphProps) {
   }
 
   const explanation = buildPreferenceExplanation(match);
-  const iconSize = size === 'sm' ? 13 : 14;
+  const studPixelSize = size === 'sm' ? 24 : 27;
 
   const popoverNode =
     open && typeof document !== 'undefined'
@@ -223,8 +356,6 @@ export function PreferenceGlyph({ match, size = 'md' }: PreferenceGlyphProps) {
     );
   }
 
-  const { Icon, toneClass } = FACE_VERDICT_META[match.verdict];
-
   return (
     <span ref={wrapRef} className={styles.wrap} data-verdict={match.verdict}>
       <button
@@ -233,7 +364,6 @@ export function PreferenceGlyph({ match, size = 'md' }: PreferenceGlyphProps) {
         className={[
           styles.glyphBtn,
           size === 'sm' ? styles.sizeSm : styles.sizeMd,
-          toneClass,
         ]
           .filter(Boolean)
           .join(' ')}
@@ -243,7 +373,10 @@ export function PreferenceGlyph({ match, size = 'md' }: PreferenceGlyphProps) {
         aria-describedby={open ? popoverId : undefined}
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon size={iconSize} strokeWidth={1.9} aria-hidden="true" />
+        <LegoPreferenceStudSvg
+          verdict={match.verdict}
+          pixelSize={studPixelSize}
+        />
       </button>
       {popoverNode}
     </span>

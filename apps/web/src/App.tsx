@@ -11,11 +11,11 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Alert } from '@/components/arc/alert/alert';
-import { Button } from '@/components/arc/button/button';
-import { EmptyState } from '@/components/arc/empty-state/empty-state';
-import { Skeleton } from '@/components/arc/skeleton/skeleton';
-import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Skeleton } from '@/components/ui/skeleton';
+import { ThemeSwitch } from '@/components/ui/theme-switch';
 import {
   addDays,
   dayHasServedDishes,
@@ -40,7 +40,7 @@ import {
 import { ImageLightbox } from './components/ImageLightbox.js';
 import { PixelRobotMark } from './components/PixelRobotMark.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
-import { useAppTheme } from './lib/theme.js';
+import { transitionTheme, useAppTheme } from './lib/theme.js';
 import {
   consumeAdviceParamFromUrl,
   readUrlSelection,
@@ -671,13 +671,7 @@ function PublicMenuView() {
             theme={theme}
             iconOnly
             label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            onThemeChange={(next) => {
-              if (!document.startViewTransition) {
-                setTheme(next);
-                return;
-              }
-              document.startViewTransition(() => setTheme(next));
-            }}
+            onThemeChange={(next) => transitionTheme(setTheme, next)}
           />
         </div>
       </header>

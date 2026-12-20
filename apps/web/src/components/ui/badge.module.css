@@ -1,0 +1,102 @@
+.badge {
+  --badge-tone: var(--text-secondary);
+
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 1.5rem;
+  padding: 0.125rem 0.55rem;
+  border-radius: 7px;
+  border: 1px solid color-mix(in oklab, var(--badge-tone) 22%, var(--border));
+  background: color-mix(in oklab, var(--badge-tone) 12%, var(--surface));
+  color: color-mix(in oklab, var(--badge-tone) 88%, var(--foreground));
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.sm {
+  min-height: 1.3rem;
+  padding: 0.08rem 0.45rem;
+  font-size: 0.7rem;
+}
+
+.lg {
+  min-height: 1.75rem;
+  padding: 0.2rem 0.7rem;
+  font-size: var(--text-sm);
+}
+
+.pill {
+  border-radius: var(--radius-pill);
+}
+
+.outline {
+  background: var(--surface);
+  border-width: 1.5px;
+  border-color: color-mix(in oklab, var(--badge-tone) 52%, var(--border));
+}
+
+.toneNeutral {
+  --badge-tone: var(--text-secondary);
+  background: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--text-secondary);
+}
+
+.toneSuccess {
+  --badge-tone: var(--success);
+}
+
+.toneInfo {
+  --badge-tone: var(--info);
+}
+
+.toneWarning {
+  --badge-tone: var(--warning);
+}
+
+.toneDanger {
+  --badge-tone: var(--danger);
+}
+
+.colorTeal {
+  --badge-tone: var(--tone-teal);
+}
+
+.colorSky {
+  --badge-tone: var(--tone-sky);
+}
+
+.colorOrchid {
+  --badge-tone: var(--tone-orchid);
+}
+
+.colorViolet {
+  --badge-tone: var(--tone-violet);
+}
+
+.colorRose {
+  --badge-tone: var(--tone-rose);
+}
+
+.colorAmber {
+  --badge-tone: var(--tone-amber);
+}
+
+.dot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 9999px;
+  background: var(--badge-tone);
+  flex-shrink: 0;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Alert } from '@/components/arc/alert/alert';
-import { Button } from '@/components/arc/button/button';
-import { PasswordField } from '@/components/arc/password-field/password-field';
-import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { PasswordField } from '@/components/ui/password-field';
+import { ThemeSwitch } from '@/components/ui/theme-switch';
 import type { ComplianceConfig } from '@kabu-menu/shared';
 import { submitFamilyPasscode } from '../lib/api.js';
-import { useAppTheme } from '../lib/theme.js';
+import { transitionTheme, useAppTheme } from '../lib/theme.js';
 import { ComplianceFooter } from './ComplianceFooter.js';
 import { PixelRobotMark } from './PixelRobotMark.js';
 import styles from './FamilyPassGate.module.css';
@@ -58,13 +58,7 @@ export function FamilyPassGate({
             theme={theme}
             iconOnly
             label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            onThemeChange={(next) => {
-              if (!document.startViewTransition) {
-                setTheme(next);
-                return;
-              }
-              document.startViewTransition(() => setTheme(next));
-            }}
+            onThemeChange={(next) => transitionTheme(setTheme, next)}
           />
         </div>
 

@@ -10,27 +10,37 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
   padding: 0;
   cursor: pointer;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    transform var(--duration-fast) var(--ease-standard),
-    background-color var(--duration-fast) var(--ease-standard),
-    border-color var(--duration-fast) var(--ease-standard);
+  filter: drop-shadow(0 2px 4px var(--brick-shadow-ambient));
+  transition: transform var(--duration-instant) var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .glyphBtn:hover {
+    transform: translateY(-1px);
+  }
 }
 
 .glyphBtn:active {
-  transform: scale(0.92);
+  transform: translateY(1.5px) scale(0.95);
 }
 
 .glyphBtn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.studSvg {
+  display: block;
+  flex-shrink: 0;
 }
 
 .sizeSm {
@@ -39,41 +49,17 @@
 }
 
 .sizeMd {
-  width: 26px;
-  height: 26px;
+  width: 27px;
+  height: 27px;
 }
 
 /* Keep a comfortable >= 40px touch target on phones without bloating visual size */
 @media (pointer: coarse) {
   .glyphBtn::after {
     position: absolute;
-    inset: -8px;
+    inset: -7px;
     content: '';
   }
-}
-
-.toneLiked {
-  background: color-mix(in oklab, var(--tone-rose) 14%, var(--surface));
-  border-color: color-mix(in oklab, var(--tone-rose) 34%, transparent);
-  color: var(--tone-rose);
-}
-
-.toneMaybeLiked {
-  background: color-mix(in oklab, var(--tone-amber) 15%, var(--surface));
-  border-color: color-mix(in oklab, var(--tone-amber) 36%, transparent);
-  color: var(--tone-amber);
-}
-
-.toneMaybeDisliked {
-  background: color-mix(in oklab, var(--text-secondary) 14%, var(--surface));
-  border-color: color-mix(in oklab, var(--warning) 32%, transparent);
-  color: color-mix(in oklab, var(--warning) 70%, var(--foreground));
-}
-
-.toneDisliked {
-  background: color-mix(in oklab, var(--warning) 16%, var(--surface));
-  border-color: color-mix(in oklab, var(--warning) 40%, transparent);
-  color: var(--warning);
 }
 
 .allergyTrigger {
@@ -92,21 +78,32 @@
   z-index: 60;
   min-width: 140px;
   max-width: min(240px, calc(100vw - 16px));
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
+  padding: 7px 11px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--foreground);
   font-size: var(--text-xs);
   line-height: 1.45;
-  font-weight: 500;
+  font-weight: 600;
   white-space: normal;
-  box-shadow: var(--shadow-raised);
+  box-shadow:
+    0 3px 0 var(--border-strong),
+    var(--shadow-raised);
   pointer-events: auto;
+  animation: lego-dialog-in var(--duration-fast) var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .glyphBtn {
     transition: none;
+  }
+
+  .glyphBtn:active {
+    transform: none;
+  }
+
+  .popover {
+    animation-name: lego-fade-in;
   }
 }

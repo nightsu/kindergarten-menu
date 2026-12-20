@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import type { Theme } from '@/components/arc/theme-switch/theme-switch';
+
+export type Theme = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'kabu-theme';
 const THEME_EVENT = 'kabu-theme-change';
@@ -42,6 +43,26 @@ function applyDocumentTheme(next: Theme): void {
   } else {
     document.documentElement.removeAttribute('data-theme');
   }
+}
+
+export function transitionTheme(
+  setTheme: (next: Theme) => void,
+  next: Theme,
+): void {
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (
+    prefersReducedMotion ||
+    typeof document === 'undefined' ||
+    !document.startViewTransition
+  ) {
+    setTheme(next);
+    return;
+  }
+  document.startViewTransition(() => setTheme(next));
 }
 
 export function useAppTheme(): {

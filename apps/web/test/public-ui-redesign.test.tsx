@@ -21,6 +21,17 @@ import {
   buildPreferenceExplanation,
   computeClampedPopoverStyle,
 } from '../src/components/PreferenceGlyph.js';
+import { Alert } from '../src/components/ui/alert.js';
+import { Badge } from '../src/components/ui/badge.js';
+import { Button } from '../src/components/ui/button.js';
+import { ConfirmButton } from '../src/components/ui/confirm-button.js';
+import { CopyButton } from '../src/components/ui/copy-button.js';
+import { DatePicker } from '../src/components/ui/date-picker.js';
+import { FileDropzone } from '../src/components/ui/file-dropzone.js';
+import { SegmentedControl } from '../src/components/ui/segmented-control.js';
+import { TagInput } from '../src/components/ui/tag-input.js';
+import { ThemeSwitch } from '../src/components/ui/theme-switch.js';
+import { UsageMeter } from '../src/components/ui/usage-meter.js';
 import {
   consumeAdviceParamFromUrl,
   readUrlSelection,
@@ -195,19 +206,23 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     // Allergy keeps explicit red text pill
     expect(lunchHtml).toContain('过敏 · 鳕鱼');
     expect(lunchHtml).toContain('lucide-shield-alert');
-    // Textless 4-tier face icon badges with descriptive aria-label/title
+    // Textless 4-tier custom LEGO minifig stud SVGs with distinct colors & descriptive aria-label/title
     expect(lunchHtml).toContain('data-verdict="disliked"');
     expect(lunchHtml).toContain('不喜欢：命中「菠萝」');
-    expect(lunchHtml).toContain('lucide-frown');
+    expect(lunchHtml).toContain('data-lego-face="disliked"');
+    expect(lunchHtml).toContain('#56667F');
     expect(lunchHtml).toContain('data-verdict="liked"');
     expect(lunchHtml).toContain('喜欢：命中「煎荷包蛋」');
-    expect(lunchHtml).toContain('lucide-laugh');
+    expect(lunchHtml).toContain('data-lego-face="liked"');
+    expect(lunchHtml).toContain('#F23D6B');
     expect(lunchHtml).toContain('data-verdict="maybe_liked"');
     expect(lunchHtml).toContain('可能喜欢：爱吃「红烧肉」，含「鹌鹑蛋」（可挑出）');
-    expect(lunchHtml).toContain('lucide-smile');
+    expect(lunchHtml).toContain('data-lego-face="maybe_liked"');
+    expect(lunchHtml).toContain('#2E9E5B');
     expect(lunchHtml).toContain('data-verdict="maybe_disliked"');
     expect(lunchHtml).toContain('可能不喜欢：含「香菜」（虽有「牛肉」）');
-    expect(lunchHtml).toContain('lucide-meh');
+    expect(lunchHtml).toContain('data-lego-face="maybe_disliked"');
+    expect(lunchHtml).toContain('#F4B400');
     // maybe_liked dish must NOT show negative dislike swap hint
     expect(lunchHtml).not.toContain('原菜命中不爱吃「鹌鹑蛋」');
     expect(lunchHtml).toContain('原菜命中不爱吃「菠萝」');
@@ -557,5 +572,96 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       180,
     );
     expect(flippedBelow).toEqual({ left: '83px', top: '56px' });
+  });
+
+  it('renders LEGO × shadcn UI primitives with Chinese-first copy and accessible roles', () => {
+    const html = renderToString(
+      <div>
+        <Button variant="primary">确认发布</Button>
+        <Badge tone="success" pill dot>
+          本周
+        </Badge>
+        <Alert tone="danger" title="加载异常">
+          请检查网络连接
+        </Alert>
+        <TagInput
+          label="爱吃做法"
+          value={['煎鸡蛋', '清蒸虾']}
+          onValueChange={() => {}}
+        />
+        <FileDropzone
+          label="拖放或点击选图"
+          description="支持 JPG、PNG、WebP"
+          onUpload={async () => {}}
+        />
+        <UsageMeter
+          label="今日 AI 识图配额"
+          unit=" 次"
+          limit={20}
+          segments={[{ id: 'used', label: '已用', value: 3 }]}
+        />
+        <ConfirmButton
+          label="丢弃草稿"
+          prompt="确认丢弃？"
+          onConfirm={() => {}}
+        />
+        <ThemeSwitch theme="light" iconOnly onThemeChange={() => {}} />
+      </div>,
+    );
+
+    expect(html).toContain('data-lego-button="primary"');
+    expect(html).toContain('确认发布');
+    expect(html).toContain('data-lego-badge="success"');
+    expect(html).toContain('data-lego-alert="danger"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('煎鸡蛋');
+    expect(html).toContain('移除 煎鸡蛋');
+    expect(html).toContain('data-lego-dropzone="true"');
+    expect(html).toContain('拖放或点击选图');
+    expect(html).not.toContain('Uploading');
+    expect(html).toContain('role="meter"');
+    expect(html).toContain('今日 AI 识图配额');
+    expect(html).toContain('剩余 17 次');
+    expect(html).toContain('丢弃草稿');
+    expect(html).toContain('data-theme-switch="light"');
+    expect(html).toContain('切换深色模式');
+  });
+
+  it('verifies CopyButton visible label, SegmentedControl roving tabIndex, and DatePicker dialog ARIA attributes', () => {
+    const copyHtml = renderToString(
+      <CopyButton
+        value="https://kabu-menu.ethan-snacks.top/?k=demo"
+        label="复制家庭免密分享链接"
+      />,
+    );
+    expect(copyHtml).toContain('aria-label="复制家庭免密分享链接"');
+    expect(copyHtml).toContain('<span>复制家庭免密分享链接</span>');
+
+    const segHtml = renderToString(
+      <SegmentedControl
+        label="周次选择"
+        value="w2"
+        onValueChange={() => {}}
+        options={[
+          { value: 'w1', label: '上周' },
+          { value: 'w2', label: '本周' },
+          { value: 'w3', label: '下周' },
+        ]}
+      />,
+    );
+    expect(segHtml).toContain('role="radiogroup"');
+    expect(segHtml.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(segHtml.match(/tabindex="-1"/g)).toHaveLength(2);
+    expect(segHtml).toContain('aria-checked="true" tabindex="0"');
+
+    const dateHtml = renderToString(
+      <DatePicker
+        label="选择归属周日期"
+        value={new Date(2026, 11, 21)}
+        onChange={() => {}}
+      />,
+    );
+    expect(dateHtml).toContain('aria-haspopup="dialog"');
+    expect(dateHtml).toContain('aria-expanded="false"');
   });
 });

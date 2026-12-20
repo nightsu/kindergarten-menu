@@ -22,7 +22,7 @@ Enforced during implementation and `code-review` (**Standards** axis).
 - Enforce auth and rate limits **before** parsing multipart bodies or invoking AI/push endpoints.
 - Uploaded images must use content-addressed filenames (`<uuid>.<sha256_8>.jpg`), validate magic bytes, and be served with `X-Content-Type-Options: nosniff`.
 
-## 5. Mobile & Arc UI Design System
-- Target modern mobile browsers (**iOS 26+ Safari / WeChat WebView**), built on the **Arc UI (`uiarc.dev`)** component system with semantic CSS tokens (`foundation.css`), `data-accent="orange"`, and subtle warm paper surfaces (`--background`, `--surface`).
-- Do **not** set `user-scalable=no` on the document viewport; scope pinch-zoom handling inside `ImageLightbox`.
+## 5. Mobile & LEGO × shadcn Design System
+- Target modern mobile browsers (**iOS 26+ Safari / WeChat WebView**), built on the **LEGO × shadcn (`@radix-ui/*` primitives + CSS Modules/Tailwind)** design system in `apps/web/src/components/ui/` with unified semantic tokens (`apps/web/src/index.css`), warm cream paper surfaces (`--background`, `--surface`), tactile 3D brick edges (`--brick-*-edge`), and compositor-only motion (`transform` / `opacity`, `< 300ms`, hover gated by `@media (hover: hover) and (pointer: fine)`, and `prefers-reduced-motion` support).
+- Do **not** set `user-scalable=no` on the document viewport; scope pinch-zoom handling inside `ImageLightbox`. Keep mobile text inputs at `>= 16px` (`--text-field: 1rem`) so iOS Safari never auto-zooms on focus.
 - Render `allergyAlt` (`过敏替代`) with explicit wrapping text labels (never colour alone); keep `note` (`园方标注`) in data/admin review rather than on the public home `MealCard`.

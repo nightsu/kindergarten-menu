@@ -4,7 +4,7 @@ import {
   Sparkles,
   UtensilsCrossed,
 } from 'lucide-react';
-import { Dialog, DialogContent } from '@/components/arc/dialog/dialog';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import type { ResolvedHomeGuide } from '@kabu-menu/shared';
 import { formatShortMonthDay, formatWeekdayCn } from '../lib/url.js';
 import { BrickCard } from './BrickCard.js';

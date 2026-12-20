@@ -1,9 +1,25 @@
-@import "./components/arc/foundation.css";
-
-/* Global LEGO Warm Cream design tokens (shared by / and /admin) */
+/* Global LEGO × shadcn Warm Cream design tokens & tactile motion system */
 :root {
+  color-scheme: light;
+
+  /* Typography */
   --font-display: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
   --font-body: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.375rem;
+  --text-3xl: 1.75rem;
+  --text-field: 1rem;
+  --tracking-display: -0.025em;
+  --tracking-body: -0.01em;
+  --leading-display: 1.15;
+  --leading-body: 1.45;
+  --menu-dish-size: 0.875rem;
+
+  /* Warm Cream Paper Surfaces & Ink */
   --background: #f3efe6;
   --surface: #ffffff;
   --surface-raised: #ffffff;
@@ -14,10 +30,12 @@
   --border-strong: #cfc6b6;
   --foreground: #1b1a18;
   --text-secondary: #665f54;
+  --text-muted: #847c6f;
 
-  /* LEGO Brick primitives */
-  --brick-shadow-ambient: rgba(92, 76, 52, 0.08);
-  --menu-dish-size: 0.875rem; /* 14px */
+  /* LEGO Brick Palette */
+  --brick-orange: #f48120;
+  --brick-orange-edge: #b85607;
+  --brick-orange-ink: #ffffff;
 
   --brick-yellow: #f4b400;
   --brick-yellow-edge: #c98f00;
@@ -39,10 +57,94 @@
   --brick-indigo-edge: #413ca3;
   --brick-indigo-ink: #ffffff;
 
+  /* Brand Accent (LEGO Orange) */
+  --accent: var(--brick-orange);
+  --accent-edge: var(--brick-orange-edge);
+  --accent-strong: #b85607;
+  --accent-subtle: rgba(244, 129, 32, 0.14);
+  --accent-foreground: var(--brick-orange-ink);
+
+  /* Selection controls (Switch, Checkbox) */
+  --control-on: var(--brick-orange);
+  --control-on-edge: var(--brick-orange-edge);
+  --control-glyph: #ffffff;
+  --control-track: #d9d1c2;
+  --control-track-hover: #ccc2b0;
+  --control-thumb: #ffffff;
+  --control-thumb-shadow: 0 1px 0 rgba(0, 0, 0, 0.16), 0 2px 4px rgba(0, 0, 0, 0.1);
+
+  /* Categorical & Status Tones (high-contrast AA on warm cream) */
+  --tone-amber: #c77700;
+  --tone-rose: #d93c30;
+  --tone-sky: #1e73d8;
+  --tone-teal: #12877f;
+  --tone-green: #218549;
+  --tone-orchid: #a83c82;
+  --tone-violet: #6250c4;
+
+  --success: var(--tone-green);
+  --warning: var(--tone-amber);
+  --danger: var(--tone-rose);
+  --info: var(--tone-sky);
+
+  /* Spacing Scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.125rem;
+  --space-6: 1.25rem;
+  --space-8: 1.5rem;
+  --space-10: 2rem;
+  --space-12: 2.5rem;
+  --space-16: 3rem;
+
+  /* Radii */
+  --radius-control: 12px;
+  --radius-panel: 18px;
+  --radius-surface: 20px;
+  --radius-pill: 9999px;
+
+  /* Control Heights */
+  --control-height-sm: 2rem;
+  --control-height-md: 2.5rem;
+  --control-height-lg: 2.75rem;
+
+  /* Elevation & LEGO Ambient Shadows */
+  --brick-shadow-ambient: rgba(92, 76, 52, 0.08);
+  --shadow-resting: 0 1px 2px rgba(64, 52, 34, 0.06);
+  --shadow-raised: 0 6px 18px rgba(64, 52, 34, 0.09), 0 1px 3px rgba(64, 52, 34, 0.05);
+  --shadow-floating: 0 18px 44px rgba(42, 34, 22, 0.16), 0 4px 12px rgba(42, 34, 22, 0.08);
+
+  /* Tactile LEGO Motion Tokens (compositor-friendly, < 300ms) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-enter: var(--ease-out);
+  --ease-standard: var(--ease-out);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  --duration-instant: 90ms;
+  --duration-fast: 140ms;
+  --duration-standard: 190ms;
+  --duration-considered: 260ms;
+
+  /* Focus Outline */
+  --focus-outline: color-mix(in oklab, var(--accent-strong) 78%, transparent);
+  --focus-outline-width: 2px;
+  --focus-outline-offset: 2px;
+
   scrollbar-gutter: stable;
 }
 
+/* Prevent mobile auto-zoom on focus across all input/select/textarea controls (iOS Safari, WeChat WebView, Android) */
+input:not([type="checkbox"], [type="radio"], [type="file"]),
+textarea,
+select {
+  font-size: max(16px, var(--text-field));
+}
+
 :root[data-theme="dark"] {
+  color-scheme: dark;
+
   --background: #181a1f;
   --surface: #22262e;
   --surface-raised: #272c36;
@@ -53,8 +155,13 @@
   --border-strong: #464d5e;
   --foreground: #f3f5f8;
   --text-secondary: #9aa4b5;
+  --text-muted: #7b8598;
 
   --brick-shadow-ambient: rgba(0, 0, 0, 0.34);
+
+  --brick-orange: #f48d36;
+  --brick-orange-edge: #a6510b;
+  --brick-orange-ink: #1b1208;
 
   --brick-yellow: #e6ac00;
   --brick-yellow-edge: #a67a00;
@@ -75,6 +182,37 @@
   --brick-indigo: #6762d6;
   --brick-indigo-edge: #4944a6;
   --brick-indigo-ink: #ffffff;
+
+  --accent: var(--brick-orange);
+  --accent-edge: var(--brick-orange-edge);
+  --accent-strong: #ffbe80;
+  --accent-subtle: rgba(244, 141, 54, 0.2);
+  --accent-foreground: var(--brick-orange-ink);
+
+  --control-on: #ef873a;
+  --control-on-edge: #a6510b;
+  --control-glyph: #ffffff;
+  --control-track: #3a404f;
+  --control-track-hover: #474e61;
+  --control-thumb: #f7f8fa;
+  --control-thumb-shadow: 0 1px 0 rgba(0, 0, 0, 0.38), 0 2px 5px rgba(0, 0, 0, 0.28);
+
+  --tone-amber: #f5b94c;
+  --tone-rose: #f27468;
+  --tone-sky: #6cb0ff;
+  --tone-teal: #4fd1c5;
+  --tone-green: #58cf85;
+  --tone-orchid: #e484c0;
+  --tone-violet: #a796ff;
+
+  --success: var(--tone-green);
+  --warning: var(--tone-amber);
+  --danger: var(--tone-rose);
+  --info: var(--tone-sky);
+
+  --shadow-resting: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-raised: 0 8px 22px rgba(0, 0, 0, 0.28);
+  --shadow-floating: 0 22px 54px rgba(0, 0, 0, 0.44);
 }
 
 *,
@@ -120,9 +258,78 @@ button,
   -webkit-user-select: none;
 }
 
+/* Keyboard focus outline (pointer focus draws no distracting ring) */
+:focus:not(:focus-visible),
+:is(
+  input:not([type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"]),
+  textarea,
+  select,
+  [role="menuitem"],
+  [role="option"],
+  [tabindex="-1"]
+):focus {
+  outline: none;
+}
+
+:focus-visible:not(
+  input:not([type="button"], [type="checkbox"], [type="color"], [type="file"], [type="image"], [type="radio"], [type="range"], [type="reset"], [type="submit"]),
+  textarea,
+  select,
+  [role="menuitem"],
+  [role="option"],
+  [tabindex="-1"]
+) {
+  outline: var(--focus-outline-width) solid var(--focus-outline);
+  outline-offset: var(--focus-outline-offset);
+}
+
+/* Shared LEGO tactile keyframes (compositor-only: transform + opacity) */
+@keyframes lego-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes lego-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lego-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes lego-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
 /* Smooth circular reveal for ThemeSwitch */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: var(--duration-considered);
-  animation-timing-function: var(--ease-standard);
+  animation-timing-function: var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
 }

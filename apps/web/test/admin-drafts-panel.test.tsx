@@ -19,7 +19,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '../src/components/arc/tabs/tabs.js';
+} from '../src/components/ui/tabs.js';
 import {
   mergeDietaryProfileIntoSettings,
   mergeSiteSettingsIntoSettings,
@@ -314,6 +314,7 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     expect(html).toContain('公开页面隐藏幼儿园名称');
     expect(html).toContain('保存站点设置');
     expect(html).toContain('家庭免密分享链接');
+    expect(html).toContain('<span>复制家庭免密分享链接</span>');
     expect(html).not.toContain('❤️ 爱吃 / 偏爱做法');
     expect(html).not.toContain('🚨 过敏食材（安全红线）');
   });

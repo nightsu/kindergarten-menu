@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ActionButton } from '@/components/arc/action-button/action-button';
-import { TagInput } from '@/components/arc/tag-input/tag-input';
+import { ActionButton } from '@/components/ui/action-button';
+import { TagInput } from '@/components/ui/tag-input';
 import { buildDietaryProfileKey } from '@kabu-menu/shared';
 import {
   sanitizeDietaryProfile,

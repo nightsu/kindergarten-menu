@@ -8,18 +8,18 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react';
-import { Alert } from '@/components/arc/alert/alert';
-import { Badge } from '@/components/arc/badge/badge';
-import { Button } from '@/components/arc/button/button';
-import { PasswordField } from '@/components/arc/password-field/password-field';
-import { Skeleton } from '@/components/arc/skeleton/skeleton';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { PasswordField } from '@/components/ui/password-field';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from '@/components/arc/tabs/tabs';
-import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
+} from '@/components/ui/tabs';
+import { ThemeSwitch } from '@/components/ui/theme-switch';
 import type {
   AdminBootstrapResponse,
   AdminDraftsListResponse,
@@ -58,7 +58,7 @@ import {
   sendAdminTestPush,
   uploadMenuImageForDraft,
 } from '../lib/admin-api.js';
-import { useAppTheme } from '../lib/theme.js';
+import { transitionTheme, useAppTheme } from '../lib/theme.js';
 import styles from './AdminPage.module.css';
 
 export const ADMIN_TAB_ITEMS = [
@@ -698,13 +698,7 @@ export default function AdminPage() {
               theme={theme}
               iconOnly
               label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-              onThemeChange={(next) => {
-                if (!document.startViewTransition) {
-                  setTheme(next);
-                  return;
-                }
-                document.startViewTransition(() => setTheme(next));
-              }}
+              onThemeChange={(next) => transitionTheme(setTheme, next)}
             />
           </div>
 
@@ -770,13 +764,7 @@ export default function AdminPage() {
             theme={theme}
             iconOnly
             label={theme === 'dark' ? '切换浅色模式' : '切换深色模式'}
-            onThemeChange={(next) => {
-              if (!document.startViewTransition) {
-                setTheme(next);
-                return;
-              }
-              document.startViewTransition(() => setTheme(next));
-            }}
+            onThemeChange={(next) => transitionTheme(setTheme, next)}
           />
           <Button
             type="button"

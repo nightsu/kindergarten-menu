@@ -1,0 +1,105 @@
+.alert {
+  --alert-tone: var(--info);
+
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 0.75rem 0.95rem;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in oklab, var(--alert-tone) 34%, var(--border));
+  background: color-mix(in oklab, var(--alert-tone) 9%, var(--surface));
+  color: var(--foreground);
+  box-shadow: 0 2.5px 0 color-mix(in oklab, var(--alert-tone) 26%, var(--border));
+}
+
+.toneInfo {
+  --alert-tone: var(--info);
+}
+
+.toneSuccess {
+  --alert-tone: var(--success);
+}
+
+.toneWarning {
+  --alert-tone: var(--warning);
+}
+
+.toneDanger {
+  --alert-tone: var(--danger);
+}
+
+.iconWrap {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--alert-tone) 16%, var(--surface));
+  color: var(--alert-tone);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.body {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--foreground);
+  line-height: 1.35;
+}
+
+.content {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dismissBtn {
+  position: relative;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+@media (pointer: coarse) {
+  .dismissBtn::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 40px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dismissBtn:hover {
+    background: color-mix(in oklab, var(--alert-tone) 14%, transparent);
+    color: var(--foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dismissBtn {
+    transition: none;
+  }
+}

@@ -1,15 +1,15 @@
 import { BellRing, Link2, Send } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import { ActionButton } from '@/components/arc/action-button/action-button';
-import { Alert } from '@/components/arc/alert/alert';
-import { Badge } from '@/components/arc/badge/badge';
-import { Button } from '@/components/arc/button/button';
-import { CopyButton } from '@/components/arc/copy-button/copy-button';
-import { EmptyState } from '@/components/arc/empty-state/empty-state';
-import { Input } from '@/components/arc/input/input';
-import { NumberField } from '@/components/arc/number-field/number-field';
-import { Switch } from '@/components/arc/switch/switch';
-import { TimePicker } from '@/components/arc/time-picker/time-picker';
+import { ActionButton } from '@/components/ui/action-button';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
+import { NumberField } from '@/components/ui/number-field';
+import { Switch } from '@/components/ui/switch';
+import { TimePicker } from '@/components/ui/time-picker';
 import type {
   PushChannelStatus,
   PushDeliveryLogEntry,

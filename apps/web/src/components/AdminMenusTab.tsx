@@ -6,18 +6,18 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert } from '@/components/arc/alert/alert';
-import { Badge } from '@/components/arc/badge/badge';
-import { Button } from '@/components/arc/button/button';
-import { Checkbox } from '@/components/arc/checkbox/checkbox';
-import { ConfirmMorph } from '@/components/arc/confirm-morph/confirm-morph';
-import { DatePicker } from '@/components/arc/date-picker/date-picker';
-import { EmptyState } from '@/components/arc/empty-state/empty-state';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmButton } from '@/components/ui/confirm-button';
+import { DatePicker } from '@/components/ui/date-picker';
+import { EmptyState } from '@/components/ui/empty-state';
 import {
   FileDropzone,
   type FileDropzoneItem,
-} from '@/components/arc/file-dropzone/file-dropzone';
-import { UsageMeter } from '@/components/arc/usage-meter/usage-meter';
+} from '@/components/ui/file-dropzone';
+import { UsageMeter } from '@/components/ui/usage-meter';
 import {
   MEAL_SLOTS,
   computeDraftWarnings,
@@ -566,7 +566,7 @@ export function AdminMenusTab({
                 />
                 重算回家建议
               </Button>
-              <ConfirmMorph
+              <ConfirmButton
                 tone="danger"
                 label="丢弃草稿"
                 icon={<Trash2 size={14} strokeWidth={1.75} />}
@@ -796,7 +796,7 @@ export function AdminMenusTab({
                   />
                   重算回家建议
                 </Button>
-                <ConfirmMorph
+                <ConfirmButton
                   tone="danger"
                   label="删除该周"
                   icon={<Trash2 size={14} strokeWidth={1.75} />}

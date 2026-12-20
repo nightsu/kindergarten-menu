@@ -125,7 +125,7 @@
 }
 
 .tabContent[hidden],
-.tabContent[data-state='inactive']:not([data-motion-pop-id]) {
+.tabContent[data-state='inactive'] {
   display: none;
 }
 

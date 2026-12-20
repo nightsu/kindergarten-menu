@@ -1,7 +1,7 @@
 import { RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { useRef, useState, type TouchEvent as ReactTouchEvent } from 'react';
-import { ButtonGroup } from '@/components/arc/button-group/button-group';
-import { Dialog, DialogContent } from '@/components/arc/dialog/dialog';
+import { ButtonGroup } from '@/components/ui/button-group';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
 import styles from './ImageLightbox.module.css';
 
 interface ImageLightboxProps {
