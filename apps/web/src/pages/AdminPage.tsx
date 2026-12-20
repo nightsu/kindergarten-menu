@@ -29,9 +29,16 @@ import type {
   PushDispatchResponse,
   PushSettings,
 } from '@kabu-menu/shared';
+import { AdminDietaryTab } from '../components/AdminDietaryTab.js';
 import { AdminMenusTab } from '../components/AdminMenusTab.js';
-import { AdminPreferencesTab } from '../components/AdminPreferencesTab.js';
+import { AdminSystemTab } from '../components/AdminSystemTab.js';
 import { PixelRobotMark } from '../components/PixelRobotMark.js';
+import {
+  mergeDietaryProfileIntoSettings,
+  mergeSiteSettingsIntoSettings,
+  type AdminDietaryProfile,
+  type AdminSiteSettings,
+} from '../lib/admin-settings.js';
 import {
   AdminApiError,
   deleteAdminDraft,
@@ -52,7 +59,13 @@ import {
 import { useAppTheme } from '../lib/theme.js';
 import styles from './AdminPage.module.css';
 
-type AdminTab = 'menus' | 'preferences';
+export const ADMIN_TAB_ITEMS = [
+  { value: 'menus', label: '食谱管理' },
+  { value: 'dietary', label: '宝宝饮食' },
+  { value: 'system', label: '系统设置' },
+] as const;
+
+type AdminTab = (typeof ADMIN_TAB_ITEMS)[number]['value'];
 
 interface AdminErrorBoundaryProps {
   children: ReactNode;
@@ -503,6 +516,29 @@ export default function AdminPage() {
     }
   };
 
+  const handleSaveDietaryProfile = async (
+    profile: AdminDietaryProfile,
+    options: { hadDietaryChanges: boolean },
+  ) => {
+    if (!bootstrap) {
+      return;
+    }
+    await handleSaveSettings(
+      mergeDietaryProfileIntoSettings(bootstrap.settings, profile),
+      options,
+    );
+  };
+
+  const handleSaveSiteSettings = async (siteSettings: AdminSiteSettings) => {
+    if (!bootstrap) {
+      return;
+    }
+    await handleSaveSettings(
+      mergeSiteSettingsIntoSettings(bootstrap.settings, siteSettings),
+      { hadDietaryChanges: false },
+    );
+  };
+
   const handleSavePushSettings = async (nextPushSettings: PushSettings) => {
     setNotice(null);
     try {
@@ -683,18 +719,19 @@ export default function AdminPage() {
           onValueChange={(next) => setActiveTab(next as AdminTab)}
         >
           <TabsList aria-label="管理后台功能分区">
-            <TabsTrigger value="menus">
-              食谱与传图
-              {draftCount > 0 ? (
-                <>
-                  {' '}
-                  <Badge size="sm" tone="info" pill>
-                    {draftCount}
-                  </Badge>
-                </>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="preferences">偏好与推送</TabsTrigger>
+            {ADMIN_TAB_ITEMS.map((tab) => (
+              <TabsTrigger key={tab.value} value={tab.value}>
+                {tab.label}
+                {tab.value === 'menus' && draftCount > 0 ? (
+                  <>
+                    {' '}
+                    <Badge size="sm" tone="info" pill>
+                      {draftCount}
+                    </Badge>
+                  </>
+                ) : null}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
           <TabsContent
@@ -725,14 +762,36 @@ export default function AdminPage() {
           </TabsContent>
 
           <TabsContent
-            value="preferences"
+            value="dietary"
             forceMount
-            hidden={activeTab !== 'preferences'}
+            hidden={activeTab !== 'dietary'}
             className={styles.tabContent}
           >
             <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
-              <AdminPreferencesTab
-                settings={bootstrap.settings}
+              <AdminDietaryTab
+                dietaryProfile={{
+                  likedKeywords: bootstrap.settings.likedKeywords,
+                  dislikeKeywords: bootstrap.settings.dislikeKeywords,
+                  allergyKeywords: bootstrap.settings.allergyKeywords,
+                }}
+                onSaveDietaryProfile={handleSaveDietaryProfile}
+              />
+            </AdminSectionErrorBoundary>
+          </TabsContent>
+
+          <TabsContent
+            value="system"
+            forceMount
+            hidden={activeTab !== 'system'}
+            className={styles.tabContent}
+          >
+            <AdminSectionErrorBoundary onReset={() => void loadBootstrap()}>
+              <AdminSystemTab
+                siteSettings={{
+                  siteTitle: bootstrap.settings.siteTitle,
+                  cutoffHour: bootstrap.settings.cutoffHour,
+                  hideSchoolName: bootstrap.settings.hideSchoolName,
+                }}
                 pushSettings={bootstrap.pushSettings}
                 channelStatus={bootstrap.pushChannelStatus}
                 recentLogs={bootstrap.recentPushLogs}
@@ -740,7 +799,7 @@ export default function AdminPage() {
                 familyShareUrl={bootstrap.familyShareUrl}
                 testing={sendingTestPush}
                 lastTestResult={lastTestResult}
-                onSaveSettings={handleSaveSettings}
+                onSaveSiteSettings={handleSaveSiteSettings}
                 onSavePushSettings={handleSavePushSettings}
                 onSendTestPush={handleSendTestPush}
               />

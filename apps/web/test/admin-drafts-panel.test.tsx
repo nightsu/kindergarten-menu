@@ -1,20 +1,28 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import type {
-  AdminWeekResponse,
-  MenuDraftResponse,
-  PublicSettings,
-  PushChannelStatus,
-  PushSettings,
+import {
+  buildDietaryProfileKey,
+  type AdminWeekResponse,
+  type MenuDraftResponse,
+  type PublicSettings,
+  type PushChannelStatus,
+  type PushSettings,
 } from '@kabu-menu/shared';
+import { AdminDietaryTab } from '../src/components/AdminDietaryTab.js';
 import { AdminMenusTab } from '../src/components/AdminMenusTab.js';
-import { AdminPreferencesTab } from '../src/components/AdminPreferencesTab.js';
+import { AdminSystemTab } from '../src/components/AdminSystemTab.js';
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from '../src/components/arc/tabs/tabs.js';
+import {
+  mergeDietaryProfileIntoSettings,
+  mergeSiteSettingsIntoSettings,
+  sanitizeDietaryProfile,
+} from '../src/lib/admin-settings.js';
+import { ADMIN_TAB_ITEMS } from '../src/pages/AdminPage.js';
 
 const SAMPLE_DRAFT: MenuDraftResponse = {
   id: '5f892dc0-37b4-429d-9ca6-2ff0232a8319',
@@ -160,7 +168,52 @@ const SAMPLE_CHANNEL_STATUS: PushChannelStatus = {
   publicBaseUrl: 'https://kabu-menu.ethan-snacks.top',
 };
 
-describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
+describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)', () => {
+  it('defines three domain-separated tabs: menus, dietary, and system', () => {
+    expect(ADMIN_TAB_ITEMS).toEqual([
+      { value: 'menus', label: '食谱管理' },
+      { value: 'dietary', label: '宝宝饮食' },
+      { value: 'system', label: '系统设置' },
+    ]);
+  });
+
+  it('sanitizes dietary keywords with allergy > dislike > liked precedence and preserves domain isolation on merge', () => {
+    const cleaned = sanitizeDietaryProfile({
+      allergyKeywords: [' 芒果 ', '芒果', ''],
+      dislikeKeywords: ['芒果', '菠萝', '菠萝'],
+      likedKeywords: ['芒果', '菠萝', '煎鸡蛋', ' 煎鸡蛋 '],
+    });
+
+    expect(cleaned).toEqual({
+      allergyKeywords: ['芒果'],
+      dislikeKeywords: ['菠萝'],
+      likedKeywords: ['煎鸡蛋'],
+    });
+
+    const updatedDietary = mergeDietaryProfileIntoSettings(SAMPLE_SETTINGS, {
+      likedKeywords: ['煎鸡蛋', '通心粉'],
+      dislikeKeywords: ['菠萝'],
+      allergyKeywords: ['芒果'],
+    });
+    expect(updatedDietary.siteTitle).toBe(SAMPLE_SETTINGS.siteTitle);
+    expect(updatedDietary.cutoffHour).toBe(SAMPLE_SETTINGS.cutoffHour);
+    expect(updatedDietary.hideSchoolName).toBe(SAMPLE_SETTINGS.hideSchoolName);
+    expect(updatedDietary.likedKeywords).toEqual(['煎鸡蛋', '通心粉']);
+
+    const updatedSite = mergeSiteSettingsIntoSettings(SAMPLE_SETTINGS, {
+      siteTitle: '   ',
+      cutoffHour: 29,
+      hideSchoolName: false,
+    });
+    expect(updatedSite.siteTitle).toBe('宝宝每日食谱');
+    expect(updatedSite.cutoffHour).toBe(23);
+    expect(updatedSite.hideSchoolName).toBe(false);
+    // Saving site settings must keep the dietary profile key identical so backend AI sync is not triggered
+    expect(buildDietaryProfileKey(updatedSite)).toBe(
+      buildDietaryProfileKey(SAMPLE_SETTINGS),
+    );
+  });
+
   it('renders zero-date-picker upload, pending draft preview + confirm publish, and [本周] default published week with delete', () => {
     const html = renderToString(
       <AdminMenusTab
@@ -190,10 +243,37 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
     expect(html).toContain('删除该周');
   });
 
-  it('renders AdminPreferencesTab with three-track dietary inputs and dual-window push toggles', () => {
+  it('renders AdminDietaryTab exclusively with three-track dietary profile inputs and no system/push controls', () => {
     const html = renderToString(
-      <AdminPreferencesTab
-        settings={SAMPLE_SETTINGS}
+      <AdminDietaryTab
+        dietaryProfile={{
+          likedKeywords: SAMPLE_SETTINGS.likedKeywords,
+          dislikeKeywords: SAMPLE_SETTINGS.dislikeKeywords,
+          allergyKeywords: SAMPLE_SETTINGS.allergyKeywords,
+        }}
+        onSaveDietaryProfile={async () => {}}
+      />,
+    );
+
+    expect(html).toContain('宝宝饮食档案');
+    expect(html).toContain('❤️ 爱吃 / 偏爱做法');
+    expect(html).toContain('😣 不爱吃 / 挑食做法');
+    expect(html).toContain('🚨 过敏食材（安全红线）');
+    expect(html).toContain('保存饮食档案');
+    expect(html).not.toContain('站点标题');
+    expect(html).not.toContain('放学切日整点');
+    expect(html).not.toContain('每日双时段推送');
+    expect(html).not.toContain('家庭免密分享链接');
+  });
+
+  it('renders AdminSystemTab with push schedules, channel logs, site settings, and family share link without dietary inputs', () => {
+    const html = renderToString(
+      <AdminSystemTab
+        siteSettings={{
+          siteTitle: SAMPLE_SETTINGS.siteTitle,
+          cutoffHour: SAMPLE_SETTINGS.cutoffHour,
+          hideSchoolName: SAMPLE_SETTINGS.hideSchoolName,
+        }}
         pushSettings={SAMPLE_PUSH_SETTINGS}
         channelStatus={SAMPLE_CHANNEL_STATUS}
         recentLogs={[
@@ -211,41 +291,51 @@ describe('2-Tab Admin Console (AdminMenusTab & AdminPreferencesTab)', () => {
         familyShareUrl="https://kabu-menu.ethan-snacks.top/?k=demo"
         testing={false}
         lastTestResult={null}
-        onSaveSettings={async () => {}}
+        onSaveSiteSettings={async () => {}}
         onSavePushSettings={async () => {}}
         onSendTestPush={async () => {}}
       />,
     );
 
-    expect(html).toContain('❤️ 爱吃 / 偏爱做法');
-    expect(html).toContain('😣 不爱吃 / 挑食做法');
-    expect(html).toContain('🚨 过敏食材（安全红线）');
-    expect(html).toContain('保存设置');
     expect(html).toContain('前一晚明日食谱预告');
     expect(html).toContain('当日在园食谱与放学备餐建议');
     expect(html).toContain('当日食谱与备餐建议');
     expect(html).toContain('当日推送时间');
+    expect(html).toContain('站点基础设置');
+    expect(html).toContain('站点标题');
+    expect(html).toContain('放学切日整点');
+    expect(html).toContain('公开页面隐藏幼儿园名称');
+    expect(html).toContain('保存站点设置');
+    expect(html).toContain('家庭免密分享链接');
+    expect(html).not.toContain('❤️ 爱吃 / 偏爱做法');
+    expect(html).not.toContain('🚨 过敏食材（安全红线）');
   });
 
-  it('marks force-mounted menus tabpanel as hidden and inactive when preferences tab is active', () => {
+  it('marks force-mounted menus and system tabpanels as hidden and inactive when dietary tab is active', () => {
     const html = renderToString(
-      <Tabs value="preferences">
+      <Tabs value="dietary">
         <TabsList aria-label="后台分区">
-          <TabsTrigger value="menus">食谱与传图</TabsTrigger>
-          <TabsTrigger value="preferences">偏好与推送</TabsTrigger>
+          {ADMIN_TAB_ITEMS.map((tab) => (
+            <TabsTrigger key={tab.value} value={tab.value}>
+              {tab.label}
+            </TabsTrigger>
+          ))}
         </TabsList>
         <TabsContent value="menus" forceMount hidden>
           <div>食谱面板</div>
         </TabsContent>
-        <TabsContent value="preferences">
-          <div>偏好面板</div>
+        <TabsContent value="dietary">
+          <div>饮食偏好面板</div>
+        </TabsContent>
+        <TabsContent value="system" forceMount hidden>
+          <div>推送与系统面板</div>
         </TabsContent>
       </Tabs>,
     );
 
     expect(html).toContain('data-state="inactive"');
     expect(html).toContain('hidden=""');
-    expect(html).toContain('偏好面板');
+    expect(html).toContain('饮食偏好面板');
   });
 
   it('renders Plan 1 preference pills (过敏 / 不爱吃 / 爱吃) and safe swap hints inside AdminWeekPreview', () => {
