@@ -4,10 +4,10 @@ import {
   Sparkles,
   UtensilsCrossed,
 } from 'lucide-react';
-import { Badge } from '@/components/arc/badge/badge';
 import { Dialog, DialogContent } from '@/components/arc/dialog/dialog';
 import type { ResolvedHomeGuide } from '@kabu-menu/shared';
 import { formatShortMonthDay, formatWeekdayCn } from '../lib/url.js';
+import { BrickCard } from './BrickCard.js';
 import styles from './HomeAdviceBar.module.css';
 
 export interface HomeAdviceTarget {
@@ -33,26 +33,29 @@ export function HomeAdviceBar({
   if (!target) {
     return (
       <div
-        className={[styles.pill, styles.pillIdle].join(' ')}
+        data-brick-module="home-advice"
+        data-brick-tone="neutral"
+        className={[styles.brickBar, styles.barIdle].join(' ')}
         role="status"
         aria-live="polite"
       >
-        <span className={styles.pillIcon} aria-hidden="true">
-          <Home size={15} strokeWidth={1.85} />
-        </span>
-        <span className={styles.pillTag}>回家营养搭档</span>
-        <span className={styles.pillDot} aria-hidden="true">
-          ·
-        </span>
-        <span className={styles.pillHeadline}>
+        <div className={styles.barTop}>
+          <span className={[styles.tagChip, styles.tagIdle].join(' ')}>
+            <Home size={13} strokeWidth={2} aria-hidden="true" />
+            <span>回家营养搭档</span>
+          </span>
+        </div>
+        <p className={[styles.headline, styles.headlineIdle].join(' ')}>
           {loading
             ? '正在同步今日在园食谱与回家搭配建议…'
             : '当日暂无在园食谱记录，无需避重参考'}
-        </span>
+        </p>
       </div>
     );
   }
 
+  const isAi = target.guide.source === 'ai';
+  const tone = isAi ? 'green' : 'yellow';
   const dateLabel = `${formatShortMonthDay(target.date)} ${formatWeekdayCn(target.weekday)}`;
   const dialogTitle = target.isTonightMode
     ? `今晚回家吃啥 · ${dateLabel}`
@@ -62,12 +65,13 @@ export function HomeAdviceBar({
     <>
       <button
         type="button"
+        data-brick-module="home-advice"
+        data-brick-tone={tone}
         className={[
-          styles.pill,
-          target.guide.source === 'ai' ? styles.pillAi : styles.pillFallback,
-        ]
-          .filter(Boolean)
-          .join(' ')}
+          styles.brickBar,
+          styles.barInteractive,
+          isAi ? styles.barGreen : styles.barYellow,
+        ].join(' ')}
         onClick={() => onOpenChange(true)}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -77,29 +81,40 @@ export function HomeAdviceBar({
             : `回家营养搭档：${target.guide.headline}`
         }
       >
-        <span className={styles.pillIcon} aria-hidden="true">
-          <Home size={15} strokeWidth={1.85} />
+        <span className={styles.studs} aria-hidden="true">
+          <span className={styles.stud} />
+          <span className={styles.stud} />
         </span>
-        <span className={styles.pillTag}>
-          {target.isTonightMode ? (
-            <>
-              今晚回家吃啥
-              <span className={styles.pillTagSuffix}>
-                {`（${formatWeekdayCn(target.weekday)}放学）`}
-              </span>
-            </>
-          ) : (
-            '回家营养搭档'
-          )}
-        </span>
-        <span className={styles.pillDot} aria-hidden="true">
-          ·
-        </span>
-        <span className={styles.pillHeadline}>{target.guide.headline}</span>
-        <span className={styles.pillAction}>
-          <span>{target.isTonightMode ? '查看' : '详情'}</span>
-          <ChevronRight size={14} strokeWidth={1.9} aria-hidden="true" />
-        </span>
+
+        <div className={styles.barTop}>
+          <span
+            className={[
+              styles.tagChip,
+              isAi ? styles.tagGreen : styles.tagYellow,
+            ].join(' ')}
+          >
+            <Home size={13} strokeWidth={2} aria-hidden="true" />
+            <span>
+              {target.isTonightMode ? (
+                <>
+                  今晚回家吃啥
+                  <span className={styles.tagSuffix}>
+                    {`（${formatWeekdayCn(target.weekday)}放学）`}
+                  </span>
+                </>
+              ) : (
+                '回家营养搭档'
+              )}
+            </span>
+          </span>
+
+          <span className={styles.actionChip}>
+            <span>{target.isTonightMode ? '查看' : '详情'}</span>
+            <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+          </span>
+        </div>
+
+        <p className={styles.headline}>{target.guide.headline}</p>
       </button>
 
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -108,26 +123,33 @@ export function HomeAdviceBar({
           description="根据当日在园食谱生成的放学加餐与晚餐搭配参考"
         >
           <div className={styles.modalBody}>
-            <section className={styles.overviewBox} aria-label="今日在园营养速览">
-              <div className={styles.sectionHead}>
-                <span className={styles.sectionLabel}>📊 今日在园营养速览</span>
-                <Badge
-                  size="sm"
-                  tone={target.guide.source === 'ai' ? 'success' : 'neutral'}
-                  pill
-                  icon={
-                    target.guide.source === 'ai' ? (
-                      <Sparkles size={11} strokeWidth={1.8} />
-                    ) : undefined
-                  }
-                >
-                  {target.guide.source === 'ai' ? 'AI 搭配建议' : '主菜避重参考'}
-                </Badge>
-              </div>
+            <BrickCard
+              as="section"
+              tone="blue"
+              studs={3}
+              variant="compact"
+              header={
+                <div className={styles.modalBrickHead}>
+                  <span className={styles.modalBrickTitle}>
+                    📊 今日在园营养速览
+                  </span>
+                  <span className={styles.modalBrickBadge}>
+                    {isAi ? (
+                      <>
+                        <Sparkles size={11} strokeWidth={2} aria-hidden="true" />
+                        <span>AI 搭配建议</span>
+                      </>
+                    ) : (
+                      '主菜避重参考'
+                    )}
+                  </span>
+                </div>
+              }
+            >
               <p className={styles.summaryText}>{target.guide.summary}</p>
               <div className={styles.dishesWrap} aria-label="当日在园菜品速览">
                 <span className={styles.dishesLabel}>
-                  <UtensilsCrossed size={12} strokeWidth={1.75} aria-hidden="true" />
+                  <UtensilsCrossed size={12} strokeWidth={1.85} aria-hidden="true" />
                   在园已吃：
                 </span>
                 <div className={styles.dishChips}>
@@ -138,10 +160,17 @@ export function HomeAdviceBar({
                   ))}
                 </div>
               </div>
-            </section>
+            </BrickCard>
 
-            <section className={styles.shouldEatBox} aria-label="回家建议补充">
-              <h3 className={styles.listHeading}>🥗 回家建议补充</h3>
+            <BrickCard
+              as="section"
+              tone="green"
+              studs={3}
+              variant="compact"
+              header={
+                <span className={styles.modalBrickTitle}>🥗 回家建议补充</span>
+              }
+            >
               <ul className={styles.adviceList}>
                 {target.guide.shouldEat.map((item, idx) => (
                   <li key={`eat-${idx}`} className={styles.adviceItem}>
@@ -149,10 +178,19 @@ export function HomeAdviceBar({
                   </li>
                 ))}
               </ul>
-            </section>
+            </BrickCard>
 
-            <section className={styles.avoidBox} aria-label="今晚尽量少吃或避重">
-              <h3 className={styles.listHeading}>🚫 今晚尽量少吃 / 避重</h3>
+            <BrickCard
+              as="section"
+              tone="yellow"
+              studs={3}
+              variant="compact"
+              header={
+                <span className={styles.modalBrickTitle}>
+                  🚫 今晚尽量少吃 / 避重
+                </span>
+              }
+            >
               <ul className={styles.adviceList}>
                 {target.guide.avoidOrLess.map((item, idx) => (
                   <li key={`avoid-${idx}`} className={styles.adviceItem}>
@@ -160,7 +198,7 @@ export function HomeAdviceBar({
                   </li>
                 ))}
               </ul>
-            </section>
+            </BrickCard>
 
             <p className={styles.disclaimer}>
               AI 营养搭配仅供参考，请结合宝宝当日食欲与过敏情况灵活调整。

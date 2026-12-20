@@ -43,6 +43,7 @@ import {
 } from '../lib/image-prep.js';
 import styles from './AdminMenusTab.module.css';
 import { AdminWeekPreview } from './AdminWeekPreview.js';
+import { BrickCard } from './BrickCard.js';
 import { ImageLightbox } from './ImageLightbox.js';
 
 export interface AdminMenusTabProps {
@@ -264,16 +265,25 @@ export function AdminMenusTab({
   return (
     <div className={styles.stack}>
       {/* Zone A: Zero-Date-Picker AI Upload */}
-      <section aria-labelledby="upload-zone-heading" className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <div>
-            <h2 id="upload-zone-heading" className={styles.sectionTitle}>
+      <BrickCard
+        as="section"
+        tone="yellow"
+        studs={4}
+        aria-labelledby="upload-zone-heading"
+        bodyClassName={styles.cardBody}
+        header={
+          <div className={styles.brickHeader}>
+            <h2 id="upload-zone-heading" className={styles.brickTitle}>
               上传食谱图一键识别
             </h2>
-            <p className={styles.sectionDesc}>
-              无需手动选日期 — AI 自动识别图片归属周、五餐菜品与回家营养建议
-            </p>
+            <span className={styles.brickMeta}>AI 自动识别归属周</span>
           </div>
+        }
+      >
+        <div className={styles.sectionHeader}>
+          <p className={styles.sectionDesc}>
+            无需手动选日期 — AI 自动识别图片归属周、五餐菜品与回家营养建议
+          </p>
           {dailyQuota ? (
             <div className={styles.quotaWrap}>
               <UsageMeter
@@ -316,20 +326,28 @@ export function AdminMenusTab({
             {formatFileSizeKb(lastPrep.preparedBytes)})
           </p>
         ) : null}
-      </section>
+      </BrickCard>
 
       {/* Zone B: Pending Draft Confirmation Card (shown ONLY when drafts exist) */}
       {activeDraft && activeDraftWeek ? (
-        <section
+        <BrickCard
+          as="section"
+          tone="red"
+          studs={4}
           aria-labelledby="pending-draft-heading"
-          className={[styles.section, styles.draftSection].join(' ')}
+          bodyClassName={styles.cardBody}
+          header={
+            <div className={styles.brickHeader}>
+              <h2 id="pending-draft-heading" className={styles.brickTitle}>
+                待确认发布：{formatWeekRange(activeDraftWeek)}
+              </h2>
+              <span className={styles.brickMeta}>{activeDraft.modelUsed}</span>
+            </div>
+          }
         >
           <div className={styles.sectionHeader}>
             <div className={styles.draftHeadingBlock}>
               <div className={styles.titleLine}>
-                <h2 id="pending-draft-heading" className={styles.sectionTitle}>
-                  待确认发布：{formatWeekRange(activeDraftWeek)}
-                </h2>
                 {(() => {
                   const rel = getRelativeWeekTag(
                     activeDraftWeek.weekStart,
@@ -525,21 +543,28 @@ export function AdminMenusTab({
               确认无误并发布
             </Button>
           </div>
-        </section>
+        </BrickCard>
       ) : null}
 
       {/* Zone C: Published Weeks Clean List & Preview */}
-      <section aria-labelledby="published-weeks-heading" className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <div>
-            <h2 id="published-weeks-heading" className={styles.sectionTitle}>
+      <BrickCard
+        as="section"
+        tone="green"
+        studs={4}
+        aria-labelledby="published-weeks-heading"
+        bodyClassName={styles.cardBody}
+        header={
+          <div className={styles.brickHeader}>
+            <h2 id="published-weeks-heading" className={styles.brickTitle}>
               已发布周食谱 ({publishedWeeks.length})
             </h2>
-            <p className={styles.sectionDesc}>
-              点选任意周次即可预览菜品、点击单道菜右侧铅笔微调错字，或一键重算回家营养建议
-            </p>
+            <span className={styles.brickMeta}>点选周次即可预览微调</span>
           </div>
-        </div>
+        }
+      >
+        <p className={styles.sectionDesc}>
+          点选任意周次即可预览菜品、点击单道菜右侧铅笔微调错字，或一键重算回家营养建议
+        </p>
 
         {sortedPublishedWeeks.length === 0 || !activePublished ? (
           <EmptyState
@@ -662,7 +687,7 @@ export function AdminMenusTab({
             />
           </>
         )}
-      </section>
+      </BrickCard>
 
       {lightboxImage ? (
         <ImageLightbox

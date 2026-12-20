@@ -26,9 +26,12 @@
 }
 
 .loginCard {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
   background: var(--surface);
+  box-shadow:
+    0 3px 0 var(--border),
+    0 8px 20px var(--brick-shadow-ambient);
   padding: var(--space-6);
   display: grid;
   gap: var(--space-5);

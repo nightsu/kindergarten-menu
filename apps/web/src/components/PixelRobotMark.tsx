@@ -15,7 +15,6 @@ export function PixelRobotMark({ size = 32 }: PixelRobotMarkProps) {
         height: size,
         flexShrink: 0,
         display: 'block',
-        imageRendering: 'pixelated',
       }}
     />
   );

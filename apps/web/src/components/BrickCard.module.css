@@ -1,0 +1,132 @@
+.card {
+  --brick-color: var(--border);
+  --brick-edge: var(--border);
+  --brick-ink: var(--foreground);
+
+  position: relative;
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow:
+    0 4px 0 var(--brick-edge),
+    0 8px 20px var(--brick-shadow-ambient);
+  min-width: 0;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.hasStuds {
+  margin-top: 5px;
+}
+
+.toneYellow {
+  --brick-color: var(--brick-yellow);
+  --brick-edge: var(--brick-yellow-edge);
+  --brick-ink: var(--brick-yellow-ink);
+}
+
+.toneGreen {
+  --brick-color: var(--brick-green);
+  --brick-edge: var(--brick-green-edge);
+  --brick-ink: var(--brick-green-ink);
+}
+
+.toneRed {
+  --brick-color: var(--brick-red);
+  --brick-edge: var(--brick-red-edge);
+  --brick-ink: var(--brick-red-ink);
+}
+
+.toneBlue {
+  --brick-color: var(--brick-blue);
+  --brick-edge: var(--brick-blue-edge);
+  --brick-ink: var(--brick-blue-ink);
+}
+
+.toneIndigo {
+  --brick-color: var(--brick-indigo);
+  --brick-edge: var(--brick-indigo-edge);
+  --brick-ink: var(--brick-indigo-ink);
+}
+
+.toneNeutral {
+  --brick-color: var(--surface-muted);
+  --brick-edge: var(--border);
+  --brick-ink: var(--foreground);
+}
+
+.variantPlate {
+  box-shadow:
+    0 3px 0 var(--border),
+    0 6px 16px var(--brick-shadow-ambient);
+}
+
+.active {
+  border-color: var(--brick-color);
+  box-shadow:
+    0 0 0 2px color-mix(in oklab, var(--brick-color) 24%, transparent),
+    0 4px 0 var(--brick-edge),
+    0 10px 24px var(--brick-shadow-ambient);
+}
+
+.studs {
+  position: absolute;
+  top: -6px;
+  left: 16px;
+  display: flex;
+  gap: 9px;
+  pointer-events: none;
+}
+
+.stud {
+  width: 16px;
+  height: 6px;
+  border-radius: 4px 4px 0 0;
+  background: var(--brick-color);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.38);
+}
+
+.head {
+  background: var(--brick-color);
+  color: var(--brick-ink);
+  padding: 9px 14px;
+  border-radius: 16.5px 16.5px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.body {
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.variantHero .head {
+  padding: 11px 15px;
+}
+
+.variantCompact .studs {
+  left: 12px;
+  gap: 7px;
+}
+
+.variantCompact .stud {
+  width: 13px;
+}
+
+.variantCompact .head {
+  padding: 8px 12px;
+}
+
+.variantCompact .body {
+  padding: var(--space-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}

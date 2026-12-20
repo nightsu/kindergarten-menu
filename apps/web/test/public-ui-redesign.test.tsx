@@ -6,6 +6,8 @@ import {
   type MenuWeek,
   type TargetResolution,
 } from '@kabu-menu/shared';
+import { BentoMealGrid } from '../src/components/BentoMealGrid.js';
+import { BrickCard } from '../src/components/BrickCard.js';
 import { CalendarHeaderCard } from '../src/components/CalendarHeaderCard.js';
 import { HomeAdviceBar } from '../src/components/HomeAdviceBar.js';
 import { MealCard } from '../src/components/MealCard.js';
@@ -100,6 +102,9 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       />,
     );
 
+    expect(html).toContain('data-brick-module="calendar-header"');
+    expect(html).toContain('data-brick-day-tile="true"');
+    expect(html).toContain('aria-checked="true"');
     expect(html).toContain('今日在园食谱');
     expect(html).toContain('12/14');
     expect(html).toContain('12/18');
@@ -173,6 +178,87 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(unservedDinnerHtml).toContain('data-slot="dinner"');
     expect(unservedDinnerHtml).toContain('data-unserved="true"');
     expect(unservedDinnerHtml).toContain('该餐次不供应');
+
+    const servedDinnerHtml = renderToString(
+      <MealCard
+        slot="dinner"
+        dishes={[
+          { name: '葱香煎蛋饼', allergyAlt: null, note: null, truncated: false },
+        ]}
+        dislikeKeywords={[]}
+        isActiveSlot={false}
+      />,
+    );
+    expect(servedDinnerHtml).toContain('data-slot="dinner"');
+    expect(servedDinnerHtml).toContain('data-brick-tone="indigo"');
+    expect(servedDinnerHtml).toContain('在园晚餐');
+    expect(servedDinnerHtml).toContain('葱香煎蛋饼');
+  });
+
+  it('renders global BrickCard with tone, molded studs, and form polymorphism', () => {
+    const html = renderToString(
+      <BrickCard
+        as="form"
+        tone="red"
+        studs={4}
+        variant="hero"
+        header={<span>午餐</span>}
+      >
+        <p>红烧龙利鱼</p>
+      </BrickCard>,
+    );
+
+    expect(html).toContain('<form');
+    expect(html).toContain('data-brick-tone="red"');
+    expect(html).toContain('data-brick-studs="4"');
+    expect(html).toContain('data-brick-variant="hero"');
+    expect(html).toContain('红烧龙利鱼');
+  });
+
+  it('renders Plan A BentoMealGrid with breakfast, hero lunch, paired morning/afternoon snacks, and full dinner brick', () => {
+    const fullDay: MenuDay = {
+      ...SAMPLE_DAY,
+      meals: {
+        ...SAMPLE_DAY.meals,
+        dinner: [
+          { name: '番茄鸡蛋疙瘩汤', allergyAlt: null, note: null, truncated: false },
+        ],
+      },
+    };
+
+    const html = renderToString(
+      <BentoMealGrid
+        day={fullDay}
+        likedKeywords={['疙瘩汤']}
+        allergyKeywords={[]}
+        dislikeKeywords={['菠萝']}
+        activeMealSlot="lunch"
+      />,
+    );
+
+    expect(html).toContain('data-bento-layout="plan-a"');
+    expect(html).toContain('data-bento-pair="snacks"');
+    expect(html).toContain('data-brick-tone="yellow"');
+    expect(html).toContain('data-brick-tone="red"');
+    expect(html).toContain('data-brick-tone="green"');
+    expect(html).toContain('data-brick-tone="blue"');
+    expect(html).toContain('data-brick-tone="indigo"');
+    expect(html).toContain('番茄鸡蛋疙瘩汤');
+
+    // Verify Plan A ordering: breakfast -> lunch (hero) -> paired snacks -> dinner
+    const bfIdx = html.indexOf('data-slot="breakfast"');
+    const luIdx = html.indexOf('data-slot="lunch"');
+    const pairIdx = html.indexOf('data-bento-pair="snacks"');
+    const msIdx = html.indexOf('data-slot="morning_snack"');
+    const asIdx = html.indexOf('data-slot="afternoon_snack"');
+    const dnIdx = html.indexOf('data-slot="dinner"');
+
+    expect(bfIdx).toBeGreaterThan(-1);
+    expect(luIdx).toBeGreaterThan(bfIdx);
+    expect(pairIdx).toBeGreaterThan(luIdx);
+    expect(msIdx).toBeGreaterThan(pairIdx);
+    expect(asIdx).toBeGreaterThan(msIdx);
+    expect(dnIdx).toBeGreaterThan(asIdx);
   });
 
   it('renders HomeAdviceBar pill for daytime and after-16:00 tonight modes cleanly', () => {
@@ -190,6 +276,8 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
         onOpenChange={() => {}}
       />,
     );
+    expect(daytimeHtml).toContain('data-brick-module="home-advice"');
+    expect(daytimeHtml).toContain('data-brick-tone="green"');
     expect(daytimeHtml).toContain('回家营养搭档');
     expect(daytimeHtml).toContain('宜补清蒸鱼虾与绿叶菜 · 晚餐少吃猪肉重油');
     expect(daytimeHtml).toContain('详情');
@@ -213,6 +301,8 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     const idleHtml = renderToString(
       <HomeAdviceBar target={null} open={false} onOpenChange={() => {}} />,
     );
+    expect(idleHtml).toContain('data-brick-module="home-advice"');
+    expect(idleHtml).toContain('data-brick-tone="neutral"');
     expect(idleHtml).toContain('当日暂无在园食谱记录');
 
     const loadingHtml = renderToString(

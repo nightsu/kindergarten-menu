@@ -7,6 +7,7 @@ import {
   type AdminDietaryProfile,
 } from '../lib/admin-settings.js';
 import styles from './AdminDietaryTab.module.css';
+import { BrickCard } from './BrickCard.js';
 
 export interface AdminDietaryTabProps {
   dietaryProfile: AdminDietaryProfile;
@@ -70,13 +71,22 @@ export function AdminDietaryTab({
 
   return (
     <div className={styles.stack}>
-      <form onSubmit={handleSubmit} className={styles.section}>
-        <div>
-          <h2 className={styles.sectionTitle}>宝宝饮食档案</h2>
-          <p className={styles.sectionDesc}>
-            配置爱吃做法、不爱吃做法与过敏红线，保存后自动同步 AI 食谱标签、推送提醒与回家营养建议
-          </p>
-        </div>
+      <BrickCard
+        as="form"
+        tone="red"
+        studs={4}
+        onSubmit={handleSubmit}
+        bodyClassName={styles.formBody}
+        header={
+          <div className={styles.brickHeader}>
+            <h2 className={styles.brickTitle}>宝宝饮食档案</h2>
+            <span className={styles.brickMeta}>保存后自动同步 AI</span>
+          </div>
+        }
+      >
+        <p className={styles.sectionDesc}>
+          配置爱吃做法、不爱吃做法与过敏红线，保存后自动同步 AI 食谱标签、推送提醒与回家营养建议
+        </p>
 
         <TagInput
           label="❤️ 爱吃 / 偏爱做法"
@@ -128,7 +138,7 @@ export function AdminDietaryTab({
             onAction={performSaveDietary}
           />
         </div>
-      </form>
+      </BrickCard>
     </div>
   );
 }

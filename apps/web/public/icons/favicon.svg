@@ -1,72 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" shape-rendering="crispEdges">
-  <rect x="0.5" y="0.5" width="19" height="19" rx="4.5" fill="#FAF7F2" stroke="#E6E0D6" stroke-width="1" shape-rendering="geometricPrecision" />
-  <g shape-rendering="crispEdges">
-    <rect x="9" y="2" width="2" height="1" fill="#E86A24" />
-    <rect x="9" y="3" width="2" height="1" fill="#E86A24" />
-    <rect x="9" y="4" width="2" height="1" fill="#262320" />
-    <rect x="6" y="5" width="8" height="1" fill="#262320" />
-    <rect x="5" y="6" width="1" height="1" fill="#262320" />
-    <rect x="6" y="6" width="8" height="1" fill="#8EC0DB" />
-    <rect x="14" y="6" width="1" height="1" fill="#262320" />
-    <rect x="4" y="7" width="1" height="1" fill="#262320" />
-    <rect x="5" y="7" width="1" height="1" fill="#8EC0DB" />
-    <rect x="6" y="7" width="8" height="1" fill="#588BA8" />
-    <rect x="14" y="7" width="1" height="1" fill="#8EC0DB" />
-    <rect x="15" y="7" width="1" height="1" fill="#262320" />
-    <rect x="4" y="8" width="1" height="1" fill="#262320" />
-    <rect x="5" y="8" width="1" height="1" fill="#588BA8" />
-    <rect x="6" y="8" width="8" height="1" fill="#1F2933" />
-    <rect x="14" y="8" width="1" height="1" fill="#588BA8" />
-    <rect x="15" y="8" width="1" height="1" fill="#262320" />
-    <rect x="3" y="9" width="2" height="1" fill="#262320" />
-    <rect x="5" y="9" width="1" height="1" fill="#588BA8" />
-    <rect x="6" y="9" width="1" height="1" fill="#1F2933" />
-    <rect x="7" y="9" width="1" height="1" fill="#FFD970" />
-    <rect x="8" y="9" width="1" height="1" fill="#FFFFFF" />
-    <rect x="9" y="9" width="2" height="1" fill="#1F2933" />
-    <rect x="11" y="9" width="1" height="1" fill="#FFD970" />
-    <rect x="12" y="9" width="1" height="1" fill="#FFFFFF" />
-    <rect x="13" y="9" width="1" height="1" fill="#1F2933" />
-    <rect x="14" y="9" width="1" height="1" fill="#588BA8" />
-    <rect x="15" y="9" width="2" height="1" fill="#262320" />
-    <rect x="3" y="10" width="1" height="1" fill="#262320" />
-    <rect x="4" y="10" width="1" height="1" fill="#E86A24" />
-    <rect x="5" y="10" width="1" height="1" fill="#588BA8" />
-    <rect x="6" y="10" width="1" height="1" fill="#1F2933" />
-    <rect x="7" y="10" width="2" height="1" fill="#FFD970" />
-    <rect x="9" y="10" width="2" height="1" fill="#1F2933" />
-    <rect x="11" y="10" width="2" height="1" fill="#FFD970" />
-    <rect x="13" y="10" width="1" height="1" fill="#1F2933" />
-    <rect x="14" y="10" width="1" height="1" fill="#588BA8" />
-    <rect x="15" y="10" width="1" height="1" fill="#E86A24" />
-    <rect x="16" y="10" width="1" height="1" fill="#262320" />
-    <rect x="3" y="11" width="2" height="1" fill="#262320" />
-    <rect x="5" y="11" width="1" height="1" fill="#588BA8" />
-    <rect x="6" y="11" width="8" height="1" fill="#1F2933" />
-    <rect x="14" y="11" width="1" height="1" fill="#588BA8" />
-    <rect x="15" y="11" width="2" height="1" fill="#262320" />
-    <rect x="4" y="12" width="1" height="1" fill="#262320" />
-    <rect x="5" y="12" width="1" height="1" fill="#3C6882" />
-    <rect x="6" y="12" width="8" height="1" fill="#588BA8" />
-    <rect x="14" y="12" width="1" height="1" fill="#3C6882" />
-    <rect x="15" y="12" width="1" height="1" fill="#262320" />
-    <rect x="5" y="13" width="10" height="1" fill="#262320" />
-    <rect x="6" y="14" width="1" height="1" fill="#262320" />
-    <rect x="7" y="14" width="1" height="1" fill="#8EC0DB" />
-    <rect x="8" y="14" width="4" height="1" fill="#588BA8" />
-    <rect x="12" y="14" width="1" height="1" fill="#3C6882" />
-    <rect x="13" y="14" width="1" height="1" fill="#262320" />
-    <rect x="5" y="15" width="2" height="1" fill="#262320" />
-    <rect x="7" y="15" width="1" height="1" fill="#8EC0DB" />
-    <rect x="8" y="15" width="1" height="1" fill="#588BA8" />
-    <rect x="9" y="15" width="2" height="1" fill="#E86A24" />
-    <rect x="11" y="15" width="1" height="1" fill="#588BA8" />
-    <rect x="12" y="15" width="1" height="1" fill="#3C6882" />
-    <rect x="13" y="15" width="2" height="1" fill="#262320" />
-    <rect x="6" y="16" width="1" height="1" fill="#262320" />
-    <rect x="7" y="16" width="6" height="1" fill="#3C6882" />
-    <rect x="13" y="16" width="1" height="1" fill="#262320" />
-    <rect x="7" y="17" width="2" height="1" fill="#262320" />
-    <rect x="11" y="17" width="2" height="1" fill="#262320" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Tactile LEGO Cream Baseplate Tile -->
+  <rect x="2" y="4" width="60" height="58" rx="15" fill="#D6CCBC" />
+  <rect x="2" y="2" width="60" height="57" rx="15" fill="#F3EFE6" stroke="#DFD7C8" stroke-width="2" />
+
+  <!-- Subtle corner baseplate studs -->
+  <circle cx="11" cy="11" r="2.2" fill="#DDD4C4" />
+  <circle cx="53" cy="11" r="2.2" fill="#DDD4C4" />
+  <circle cx="11" cy="50" r="2.2" fill="#DDD4C4" />
+  <circle cx="53" cy="50" r="2.2" fill="#DDD4C4" />
+
+  <!-- Top LEGO Head Studs (Yellow Left & Right + Red Center Antenna Stud) -->
+  <rect x="19" y="11" width="8" height="6" rx="2" fill="#C98F00" />
+  <rect x="19" y="10" width="8" height="5" rx="2" fill="#F4B400" />
+  <rect x="20.5" y="11" width="5" height="1.4" rx="0.7" fill="#FFE073" />
+
+  <rect x="37" y="11" width="8" height="6" rx="2" fill="#C98F00" />
+  <rect x="37" y="10" width="8" height="5" rx="2" fill="#F4B400" />
+  <rect x="38.5" y="11" width="5" height="1.4" rx="0.7" fill="#FFE073" />
+
+  <rect x="29" y="6.5" width="6" height="9.5" rx="2.5" fill="#B3381C" />
+  <rect x="29" y="5.5" width="6" height="8" rx="2.5" fill="#E04F2E" />
+  <rect x="30.5" y="6.8" width="3" height="1.4" rx="0.7" fill="#F9967B" />
+
+  <!-- Side Ear Studs (Coral Red) -->
+  <rect x="10" y="23" width="6" height="10" rx="2.5" fill="#B3381C" />
+  <rect x="10" y="22" width="6" height="8.5" rx="2.5" fill="#E04F2E" />
+  <rect x="48" y="23" width="6" height="10" rx="2.5" fill="#B3381C" />
+  <rect x="48" y="22" width="6" height="8.5" rx="2.5" fill="#E04F2E" />
+
+  <!-- LEGO Yellow Robot Head Brick -->
+  <rect x="15" y="17" width="34" height="24" rx="6.5" fill="#C98F00" />
+  <rect x="15" y="15" width="34" height="23" rx="6.5" fill="#F4B400" />
+  <rect x="18" y="16.5" width="28" height="2" rx="1" fill="#FFE073" opacity="0.75" />
+
+  <!-- Dark Visor Screen -->
+  <rect x="20" y="20" width="24" height="14" rx="4" fill="#1D2430" />
+
+  <!-- Friendly Glowing Eyes & Smile -->
+  <circle cx="26.8" cy="25.8" r="2.6" fill="#FFD84D" />
+  <circle cx="27.7" cy="24.9" r="0.9" fill="#FFFFFF" />
+  <circle cx="37.2" cy="25.8" r="2.6" fill="#FFD84D" />
+  <circle cx="38.1" cy="24.9" r="0.9" fill="#FFFFFF" />
+  <path d="M28.5 30.2C29.8 31.6 34.2 31.6 35.5 30.2" stroke="#6EE7A8" stroke-width="1.9" stroke-linecap="round" />
+
+  <!-- Neck Connector -->
+  <rect x="27" y="39" width="10" height="4" rx="1.5" fill="#475569" />
+
+  <!-- Blue Side Arm Bricks -->
+  <rect x="12" y="45" width="7" height="9" rx="2.5" fill="#1D5EB5" />
+  <rect x="12" y="43.5" width="7" height="8" rx="2.5" fill="#2B7DE9" />
+  <rect x="45" y="45" width="7" height="9" rx="2.5" fill="#1D5EB5" />
+  <rect x="45" y="43.5" width="7" height="8" rx="2.5" fill="#2B7DE9" />
+
+  <!-- Coral-Red Torso Brick -->
+  <rect x="18" y="43.5" width="28" height="12.5" rx="4.5" fill="#B3381C" />
+  <rect x="18" y="42" width="28" height="11.5" rx="4.5" fill="#E04F2E" />
+  <rect x="21" y="43.2" width="22" height="1.5" rx="0.75" fill="#F9967B" opacity="0.6" />
+
+  <!-- Blue Chest Brick Tile + Green & Yellow Mini Studs -->
+  <rect x="24" y="45.5" width="16" height="6" rx="2" fill="#1D5EB5" />
+  <rect x="24" y="44.7" width="16" height="5.5" rx="2" fill="#2B7DE9" />
+  <circle cx="29" cy="47.5" r="1.8" fill="#2E9E5B" />
+  <circle cx="35" cy="47.5" r="1.8" fill="#F4B400" />
 </svg>

@@ -91,7 +91,11 @@ export function CalendarHeaderCard({
     : null;
 
   return (
-    <section aria-label="食谱日历导航" className={styles.card}>
+    <section
+      aria-label="食谱日历导航"
+      data-brick-module="calendar-header"
+      className={styles.card}
+    >
       <div className={styles.topRow}>
         <div className={styles.statusGroup}>
           <span className={styles.statusIconWrap} aria-hidden="true">

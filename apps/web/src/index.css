@@ -1,27 +1,82 @@
 @import "./components/arc/foundation.css";
 
-/* Warm paper customization (Option A) built cleanly on Arc semantic tokens */
+/* Global LEGO Cream Baseplate tokens (shared by / and /admin) */
 :root {
   --font-display: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
   --font-body: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
-  --background: oklch(98.4% 0.007 78);
-  --surface: oklch(99.6% 0.003 78);
-  --surface-raised: oklch(100% 0 0);
-  --surface-muted: oklch(95.8% 0.01 76);
-  --border: oklch(90.5% 0.011 76);
-  --border-subtle: oklch(94.5% 0.008 76);
-  --border-strong: oklch(81.5% 0.014 76);
+  --background: #f3efe6;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #eae4d8;
+  --border: #e5dfd3;
+  --border-subtle: #ede8dd;
+  --border-strong: #cfc6b6;
+  --foreground: #1b1a18;
+  --text-secondary: #665f54;
+
+  /* LEGO Baseplate & Brick primitives */
+  --baseplate-stud-hi: rgba(255, 255, 255, 0.65);
+  --baseplate-stud-dot: rgba(140, 122, 92, 0.11);
+  --brick-shadow-ambient: rgba(92, 76, 52, 0.08);
+  --menu-dish-size: 0.875rem; /* 14px */
+
+  --brick-yellow: #f4b400;
+  --brick-yellow-edge: #c98f00;
+  --brick-yellow-ink: #382600;
+
+  --brick-green: #2e9e5b;
+  --brick-green-edge: #217843;
+  --brick-green-ink: #ffffff;
+
+  --brick-red: #e04f2e;
+  --brick-red-edge: #b3381c;
+  --brick-red-ink: #ffffff;
+
+  --brick-blue: #2b7de9;
+  --brick-blue-edge: #1d5eb5;
+  --brick-blue-ink: #ffffff;
+
+  --brick-indigo: #5c57cc;
+  --brick-indigo-edge: #413ca3;
+  --brick-indigo-ink: #ffffff;
+
   scrollbar-gutter: stable;
 }
 
 :root[data-theme="dark"] {
-  --background: oklch(18.5% 0.006 68);
-  --surface: oklch(21.5% 0.007 68);
-  --surface-raised: oklch(24.5% 0.008 68);
-  --surface-muted: oklch(26.5% 0.009 68);
-  --border: oklch(30% 0.009 68);
-  --border-subtle: oklch(25.5% 0.008 68);
-  --border-strong: oklch(41% 0.011 68);
+  --background: #181a1f;
+  --surface: #22262e;
+  --surface-raised: #272c36;
+  --surface-muted: #2b303a;
+  --border: #323743;
+  --border-subtle: #2b303b;
+  --border-strong: #464d5e;
+  --foreground: #f3f5f8;
+  --text-secondary: #9aa4b5;
+
+  --baseplate-stud-hi: rgba(0, 0, 0, 0.25);
+  --baseplate-stud-dot: rgba(255, 255, 255, 0.055);
+  --brick-shadow-ambient: rgba(0, 0, 0, 0.34);
+
+  --brick-yellow: #e6ac00;
+  --brick-yellow-edge: #a67a00;
+  --brick-yellow-ink: #241900;
+
+  --brick-green: #2e9a59;
+  --brick-green-edge: #1e6b3d;
+  --brick-green-ink: #ffffff;
+
+  --brick-red: #dc5233;
+  --brick-red-edge: #9e321a;
+  --brick-red-ink: #ffffff;
+
+  --brick-blue: #2f7ee2;
+  --brick-blue-edge: #1d57a3;
+  --brick-blue-ink: #ffffff;
+
+  --brick-indigo: #6762d6;
+  --brick-indigo-edge: #4944a6;
+  --brick-indigo-ink: #ffffff;
 }
 
 *,
@@ -45,7 +100,14 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background: var(--background);
+  background-color: var(--background);
+  background-image: radial-gradient(
+    circle at 12px 12px,
+    var(--baseplate-stud-hi) 0 3px,
+    var(--baseplate-stud-dot) 3.5px 5.5px,
+    transparent 6px
+  );
+  background-size: 24px 24px;
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
 }

@@ -17,7 +17,6 @@ import { EmptyState } from '@/components/arc/empty-state/empty-state';
 import { Skeleton } from '@/components/arc/skeleton/skeleton';
 import { ThemeSwitch } from '@/components/arc/theme-switch/theme-switch';
 import {
-  MEAL_SLOTS,
   addDays,
   dayHasServedDishes,
   getMondayOfWeek,
@@ -29,6 +28,7 @@ import {
   type PublicWeekResponse,
 } from '@kabu-menu/shared';
 import styles from './App.module.css';
+import { BentoMealGrid } from './components/BentoMealGrid.js';
 import { CalendarHeaderCard } from './components/CalendarHeaderCard.js';
 import { ComplianceFooter } from './components/ComplianceFooter.js';
 import { FamilyPassGate } from './components/FamilyPassGate.js';
@@ -37,7 +37,6 @@ import {
   type HomeAdviceTarget,
 } from './components/HomeAdviceBar.js';
 import { ImageLightbox } from './components/ImageLightbox.js';
-import { MealCard } from './components/MealCard.js';
 import { PixelRobotMark } from './components/PixelRobotMark.js';
 import { fetchPublicBootstrap, fetchPublicWeek } from './lib/api.js';
 import { useAppTheme } from './lib/theme.js';
@@ -562,19 +561,19 @@ function PublicMenuView() {
 
         <div className={styles.headerActions}>
           {currentWeekRes?.imageUrl ? (
-            <Button
-              variant="secondary"
-              size="sm"
+            <button
+              type="button"
+              className={styles.photoBrickBtn}
               onClick={() => setLightboxOpen(true)}
             >
               <ImageIcon
                 size={15}
-                strokeWidth={1.75}
+                strokeWidth={2}
                 aria-hidden="true"
                 className={styles.buttonIcon}
               />
-              查看原图
-            </Button>
+              <span>查看原图</span>
+            </button>
           ) : null}
           <ThemeSwitch
             theme={theme}
@@ -637,22 +636,17 @@ function PublicMenuView() {
           />
 
           {currentDay ? (
-            <div className={styles.meals}>
-              {MEAL_SLOTS.map((slot) => (
-                <MealCard
-                  key={slot}
-                  slot={slot}
-                  dishes={currentDay.meals[slot]}
-                  likedKeywords={bootstrap.settings.likedKeywords}
-                  allergyKeywords={bootstrap.settings.allergyKeywords}
-                  dislikeKeywords={bootstrap.settings.dislikeKeywords}
-                  isActiveSlot={
-                    currentDay.date === resolution.todayDate &&
-                    resolution.activeMealSlot === slot
-                  }
-                />
-              ))}
-            </div>
+            <BentoMealGrid
+              day={currentDay}
+              likedKeywords={bootstrap.settings.likedKeywords}
+              allergyKeywords={bootstrap.settings.allergyKeywords}
+              dislikeKeywords={bootstrap.settings.dislikeKeywords}
+              activeMealSlot={
+                currentDay.date === resolution.todayDate
+                  ? resolution.activeMealSlot
+                  : null
+              }
+            />
           ) : null}
         </main>
       )}

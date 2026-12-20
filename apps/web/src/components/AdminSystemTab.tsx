@@ -18,6 +18,7 @@ import type {
 } from '@kabu-menu/shared';
 import type { AdminSiteSettings } from '../lib/admin-settings.js';
 import styles from './AdminSystemTab.module.css';
+import { BrickCard } from './BrickCard.js';
 
 export interface AdminSystemTabProps {
   siteSettings: AdminSiteSettings;
@@ -166,13 +167,22 @@ export function AdminSystemTab({
   return (
     <div className={styles.stack}>
       {/* Card 1: Dual-Window Push Schedule */}
-      <form onSubmit={handlePushSubmit} className={styles.section}>
-        <div>
-          <h2 className={styles.sectionTitle}>每日双时段推送 (北京时间)</h2>
-          <p className={styles.sectionDesc}>
-            两个时段可独立开关与自定义时间，周末及未开园日自动静默不打扰
-          </p>
-        </div>
+      <BrickCard
+        as="form"
+        tone="blue"
+        studs={4}
+        onSubmit={handlePushSubmit}
+        bodyClassName={styles.cardBody}
+        header={
+          <div className={styles.brickHeader}>
+            <h2 className={styles.brickTitle}>每日双时段推送 (北京时间)</h2>
+            <span className={styles.brickMeta}>Bark · WxPusher</span>
+          </div>
+        }
+      >
+        <p className={styles.sectionDesc}>
+          两个时段可独立开关与自定义时间，周末及未开园日自动静默不打扰
+        </p>
 
         <div className={styles.scheduleGrid}>
           <div className={styles.scheduleCard}>
@@ -341,10 +351,15 @@ export function AdminSystemTab({
               .join('；')}
           </Alert>
         ) : null}
-      </form>
+      </BrickCard>
 
       {/* Card 2: Channel Readiness & Recent Logs */}
-      <section aria-labelledby="push-status-heading" className={styles.section}>
+      <BrickCard
+        as="section"
+        variant="plate"
+        aria-labelledby="push-status-heading"
+        bodyClassName={styles.cardBody}
+      >
         <div>
           <h2 id="push-status-heading" className={styles.sectionTitle}>
             通道就绪状态与最近推送记录
@@ -434,16 +449,25 @@ export function AdminSystemTab({
             ))}
           </ul>
         )}
-      </section>
+      </BrickCard>
 
       {/* Card 3: Site Basic Settings */}
-      <form onSubmit={handleSiteSettingsSubmit} className={styles.section}>
-        <div>
-          <h2 className={styles.sectionTitle}>站点基础设置</h2>
-          <p className={styles.sectionDesc}>
-            配置首页展示标题、每日自动切至明日预告的整点与隐私脱敏选项
-          </p>
-        </div>
+      <BrickCard
+        as="form"
+        tone="indigo"
+        studs={4}
+        onSubmit={handleSiteSettingsSubmit}
+        bodyClassName={styles.cardBody}
+        header={
+          <div className={styles.brickHeader}>
+            <h2 className={styles.brickTitle}>站点基础设置</h2>
+            <span className={styles.brickMeta}>展示与切日规则</span>
+          </div>
+        }
+      >
+        <p className={styles.sectionDesc}>
+          配置首页展示标题、每日自动切至明日预告的整点与隐私脱敏选项
+        </p>
 
         <div className={styles.secondaryGrid}>
           <Input
@@ -493,13 +517,15 @@ export function AdminSystemTab({
             onAction={performSaveSiteSettings}
           />
         </div>
-      </form>
+      </BrickCard>
 
       {/* Card 4: Family Pass Share Link */}
       {familyPassEnabled && familyShareUrl ? (
-        <section
+        <BrickCard
+          as="section"
+          variant="plate"
           aria-labelledby="family-share-heading"
-          className={styles.section}
+          bodyClassName={styles.cardBody}
         >
           <div>
             <h2 id="family-share-heading" className={styles.sectionTitle}>
@@ -513,7 +539,7 @@ export function AdminSystemTab({
             <code className={styles.shareUrl}>{familyShareUrl}</code>
             <CopyButton value={familyShareUrl} label="复制家庭免密分享链接" />
           </div>
-        </section>
+        </BrickCard>
       ) : null}
     </div>
   );

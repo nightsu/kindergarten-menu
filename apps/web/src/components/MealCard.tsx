@@ -29,15 +29,17 @@ import {
   type DishItem,
   type MealSlot,
 } from '@kabu-menu/shared';
+import { BrickCard, type BrickTone } from './BrickCard.js';
 import styles from './MealCard.module.css';
 
-interface MealCardProps {
+export interface MealCardProps {
   slot: MealSlot;
   dishes: readonly DishItem[] | null;
   likedKeywords?: readonly string[];
   allergyKeywords?: readonly string[];
   dislikeKeywords: readonly string[];
   isActiveSlot: boolean;
+  compact?: boolean;
 }
 
 const SLOT_ICONS: Record<MealSlot, LucideIcon> = {
@@ -78,12 +80,12 @@ const SLOT_PERIOD_HINTS: Record<MealSlot, string> = {
   dinner: '在园晚餐',
 };
 
-const SLOT_STYLE_CLASS: Record<MealSlot, string> = {
-  breakfast: styles.slotBreakfast ?? '',
-  morning_snack: styles.slotMorningSnack ?? '',
-  lunch: styles.slotLunch ?? '',
-  afternoon_snack: styles.slotAfternoonSnack ?? '',
-  dinner: styles.slotDinner ?? '',
+const SLOT_BRICK_TONES: Record<MealSlot, BrickTone> = {
+  breakfast: 'yellow',
+  morning_snack: 'green',
+  lunch: 'red',
+  afternoon_snack: 'blue',
+  dinner: 'indigo',
 };
 
 export function MealCard({
@@ -93,12 +95,14 @@ export function MealCard({
   allergyKeywords = [],
   dislikeKeywords,
   isActiveSlot,
+  compact = false,
 }: MealCardProps) {
   const label = MEAL_SLOT_LABELS[slot];
   const periodHint = SLOT_PERIOD_HINTS[slot];
   const Icon = SLOT_ICONS[slot];
   const headingId = `meal-slot-${slot}`;
   const isUnserved = dishes === null || dishes.length === 0;
+  const tone = SLOT_BRICK_TONES[slot];
 
   if (isUnserved) {
     return (
@@ -106,14 +110,12 @@ export function MealCard({
         aria-labelledby={headingId}
         data-slot={slot}
         data-unserved="true"
-        className={[styles.card, styles.cardUnserved, SLOT_STYLE_CLASS[slot]]
-          .filter(Boolean)
-          .join(' ')}
+        className={styles.unservedTile}
       >
         <div className={styles.unservedRow}>
           <h2 id={headingId} className={styles.unservedHeading}>
             <span className={styles.iconChipMuted} aria-hidden="true">
-              <Icon size={15} strokeWidth={1.75} />
+              <Icon size={15} strokeWidth={1.85} />
             </span>
             <span>{label}</span>
           </h2>
@@ -123,36 +125,43 @@ export function MealCard({
     );
   }
 
+  const isHero = slot === 'lunch' && !compact;
+  const variant = compact ? 'compact' : isHero ? 'hero' : 'brick';
+
   return (
-    <section
+    <BrickCard
+      as="section"
       aria-labelledby={headingId}
       data-slot={slot}
-      className={[
-        styles.card,
-        SLOT_STYLE_CLASS[slot],
-        isActiveSlot ? styles.cardActive : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      tone={tone}
+      studs={compact ? 2 : 4}
+      variant={variant}
+      active={isActiveSlot}
+      bodyClassName={compact ? styles.bodyCompact : styles.bodyStandard}
+      header={
+        <>
+          <div className={styles.headingWrap}>
+            <span className={styles.iconChip} aria-hidden="true">
+              <Icon size={15} strokeWidth={2} />
+            </span>
+            <h2 id={headingId} className={styles.heading}>
+              {label}
+            </h2>
+            {!compact ? (
+              <span className={styles.periodHint}>{periodHint}</span>
+            ) : null}
+          </div>
+          {isActiveSlot ? (
+            <span className={styles.activePill}>当前餐次</span>
+          ) : null}
+        </>
+      }
     >
-      <header className={styles.header}>
-        <div className={styles.headingWrap}>
-          <span className={styles.iconChip} aria-hidden="true">
-            <Icon size={16} strokeWidth={1.85} />
-          </span>
-          <h2 id={headingId} className={styles.heading}>
-            {label}
-          </h2>
-          <span className={styles.periodHint}>{periodHint}</span>
-        </div>
-        {isActiveSlot ? (
-          <Badge tone="info" dot pill>
-            当前餐次
-          </Badge>
-        ) : null}
-      </header>
-
-      <ul className={styles.list}>
+      <ul
+        className={[styles.list, compact ? styles.listCompact : '']
+          .filter(Boolean)
+          .join(' ')}
+      >
         {dishes.map((dish, idx) => {
           const category = inferDishCategory(dish.name, slot);
           const CategoryIcon = CATEGORY_ICONS[category];
@@ -171,13 +180,19 @@ export function MealCard({
           const likedText = dietary.liked.matchedKeywords.join('、');
           const showAllergy = dietary.allergy.hasMatch;
           const showDislike = !showAllergy && dietary.dislike.hasMatch;
-          const showLiked = !showAllergy && !showDislike && dietary.liked.hasMatch;
+          const showLiked =
+            !showAllergy && !showDislike && dietary.liked.hasMatch;
           const hasPreferencePill = showAllergy || showDislike || showLiked;
           const hasMeta =
             Boolean(dish.allergyAlt) || Boolean(dish.note) || dish.truncated;
 
           return (
-            <li key={`${dish.name}-${idx}`} className={styles.item}>
+            <li
+              key={`${dish.name}-${idx}`}
+              className={[styles.item, compact ? styles.itemCompact : '']
+                .filter(Boolean)
+                .join(' ')}
+            >
               <div className={styles.dishRow}>
                 <div className={styles.dishLead}>
                   <span
@@ -195,7 +210,16 @@ export function MealCard({
                       aria-hidden="true"
                     />
                   </span>
-                  <span className={styles.dishName}>{dish.name}</span>
+                  <span
+                    className={[
+                      styles.dishName,
+                      isHero ? styles.dishNameHero : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {dish.name}
+                  </span>
                 </div>
 
                 {hasPreferencePill ? (
@@ -296,6 +320,6 @@ export function MealCard({
           );
         })}
       </ul>
-    </section>
+    </BrickCard>
   );
 }

@@ -255,6 +255,7 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
       />,
     );
 
+    expect(html).toContain('data-brick-tone="red"');
     expect(html).toContain('宝宝饮食档案');
     expect(html).toContain('❤️ 爱吃 / 偏爱做法');
     expect(html).toContain('😣 不爱吃 / 挑食做法');
@@ -297,6 +298,8 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
       />,
     );
 
+    expect(html).toContain('data-brick-tone="blue"');
+    expect(html).toContain('data-brick-tone="indigo"');
     expect(html).toContain('前一晚明日食谱预告');
     expect(html).toContain('当日在园食谱与放学备餐建议');
     expect(html).toContain('当日食谱与备餐建议');

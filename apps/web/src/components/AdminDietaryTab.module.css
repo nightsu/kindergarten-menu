@@ -5,26 +5,37 @@
   min-width: 0;
 }
 
-.section {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-surface);
-  background: var(--surface);
+.brickHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.brickTitle {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: inherit;
+}
+
+.brickMeta {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.formBody {
   padding: var(--space-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
-  min-width: 0;
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--foreground);
 }
 
 .sectionDesc {
-  margin: var(--space-1) 0 0;
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
