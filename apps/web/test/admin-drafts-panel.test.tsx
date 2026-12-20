@@ -526,4 +526,56 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     // Does NOT adopt stale server homeAdvice for the locally modified day
     expect(merged.days[0]?.homeAdvice).toBeUndefined();
   });
+
+  it('renders inline running status and failed error alerts in Zone C for published weeks', () => {
+    const runningPublished: AdminWeekResponse[] = [
+      {
+        ...SAMPLE_PUBLISHED_WEEKS[0]!,
+        adviceStatus: 'running',
+        adviceError: null,
+      },
+    ];
+    const runningHtml = renderToString(
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
+        drafts={[]}
+        dailyQuota={null}
+        publishedWeeks={runningPublished}
+        onUploadAndParse={async () => SAMPLE_DRAFT}
+        onPublishDraft={async () => {}}
+        onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onRegeneratePublishedAdvice={async () => {}}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
+      />,
+    );
+    expect(runningHtml).toContain('AI 正在后台重算回家营养建议');
+    expect(runningHtml).toContain('AI 正在生成回家营养解读与菜品喜好分析');
+
+    const failedPublished: AdminWeekResponse[] = [
+      {
+        ...SAMPLE_PUBLISHED_WEEKS[0]!,
+        adviceStatus: 'failed',
+        adviceError: '模型返回了空正文（finishReason=length）',
+      },
+    ];
+    const failedHtml = renderToString(
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
+        drafts={[]}
+        dailyQuota={null}
+        publishedWeeks={failedPublished}
+        onUploadAndParse={async () => SAMPLE_DRAFT}
+        onPublishDraft={async () => {}}
+        onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onRegeneratePublishedAdvice={async () => {}}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
+      />,
+    );
+    expect(failedHtml).toContain('AI 回家营养建议生成未完成');
+    expect(failedHtml).toContain('模型返回了空正文（finishReason=length）');
+  });
 });

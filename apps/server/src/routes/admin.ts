@@ -82,19 +82,6 @@ export interface AdminRoutesDeps {
   inlineSyncBudgetMs?: number;
 }
 
-function toAdminWeekResponse(row: AdminWeeklyMenuRow): AdminWeekResponse {
-  return {
-    week: row.payload,
-    imageUrl: row.imageFilename
-      ? `/api/public/images/${row.imageFilename}`
-      : null,
-    revision: row.revision,
-    hasPreviousRevision: row.hasPreviousRevision,
-    previousRevision: row.previousRevision,
-    updatedAt: row.updatedAt,
-  };
-}
-
 function extractBearerToken(c: Context): string | null {
   const authHeader = c.req.header('authorization')?.trim();
   if (!authHeader) {
@@ -150,7 +137,30 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     homeAdviceGenerator,
     adviceQuotaLimiter,
     clock,
+    isDietarySyncRunning: () => latestSyncStatus.running,
   });
+
+  function toAdminWeekResponse(row: AdminWeeklyMenuRow): AdminWeekResponse {
+    const adviceState = backgroundAdviceRunner.getPublishedWeekState(
+      row.weekStart,
+    );
+    return {
+      week: row.payload,
+      imageUrl: row.imageFilename
+        ? `/api/public/images/${row.imageFilename}`
+        : null,
+      revision: row.revision,
+      hasPreviousRevision: row.hasPreviousRevision,
+      previousRevision: row.previousRevision,
+      updatedAt: row.updatedAt,
+      ...(adviceState.status !== 'idle'
+        ? {
+            adviceStatus: adviceState.status,
+            adviceError: adviceState.error,
+          }
+        : {}),
+    };
+  }
 
   async function runDietarySyncLoop(params: {
     runId: number;
@@ -200,6 +210,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
           revision: row.revision,
         });
         if (applied) {
+          backgroundAdviceRunner.clearPublishedWeekState(row.weekStart);
           updatedWeeks += 1;
           latestSyncStatus = {
             ...latestSyncStatus,
@@ -579,7 +590,11 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       const updatedAt = new Date(clock()).toISOString();
       const saved = db.upsertWeek(normalizedWeek, undefined, updatedAt);
       const clientIp = extractClientIp(c, security.trustProxy);
-      backgroundAdviceRunner.enqueuePublishedWeekAutoHeal(saved, clientIp);
+      const autoHealStarted =
+        backgroundAdviceRunner.enqueuePublishedWeekAutoHeal(saved, clientIp);
+      if (!autoHealStarted) {
+        backgroundAdviceRunner.markPublishedWeekClean(weekStart);
+      }
       return respondWithPublishedWeek(
         c,
         toAdminWeekResponse(saved),
@@ -599,6 +614,15 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       if (!rolledBack) {
         return c.json({ error: '该周没有可回滚的历史版本' }, 404);
       }
+      const clientIp = extractClientIp(c, security.trustProxy);
+      const autoHealStarted =
+        backgroundAdviceRunner.enqueuePublishedWeekAutoHeal(
+          rolledBack,
+          clientIp,
+        );
+      if (!autoHealStarted) {
+        backgroundAdviceRunner.markPublishedWeekClean(weekStart);
+      }
       return c.json(toAdminWeekResponse(rolledBack), 200);
     })
     .delete('/api/admin/weeks/:weekStart', (c) => {
@@ -610,6 +634,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
       if (!deleted) {
         return c.json({ error: 'Menu week not found' }, 404);
       }
+      backgroundAdviceRunner.clearPublishedWeekState(weekStart);
       for (const filename of orphanedImageFilenames) {
         if (!isSafeMediaFilename(filename)) {
           continue;
@@ -624,6 +649,43 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         }
       }
       return c.json({ ok: true, weekStart }, 200);
+    })
+    .post('/api/admin/weeks/:weekStart/advice/regenerate', (c) => {
+      const weekStart = c.req.param('weekStart');
+      if (!isValidCalendarDate(weekStart) || !isMondayDate(weekStart)) {
+        return c.json(
+          { error: 'weekStart 必须是有效的周一日期 (YYYY-MM-DD)' },
+          400,
+        );
+      }
+
+      const ip = extractClientIp(c, security.trustProxy);
+      const outcome = backgroundAdviceRunner.enqueuePublishedWeekRegeneration(
+        weekStart,
+        ip,
+      );
+      if (!outcome.started) {
+        if (outcome.statusCode === 429 && outcome.retryAfterSeconds) {
+          c.header('Retry-After', String(outcome.retryAfterSeconds));
+          return c.json(
+            {
+              error: outcome.error ?? '营养建议生成过于频繁，请稍后再试',
+              retryAfterSeconds: outcome.retryAfterSeconds,
+            },
+            429,
+          );
+        }
+        return c.json(
+          { error: outcome.error ?? '无法启动回家营养建议重算' },
+          outcome.statusCode ?? 503,
+        );
+      }
+
+      const row = db.getAdminWeek(weekStart);
+      if (!row) {
+        return c.json({ error: 'Menu week not found' }, 404);
+      }
+      return c.json(toAdminWeekResponse(row), 202);
     })
     .put('/api/admin/settings', async (c) => {
       let rawBody: unknown;

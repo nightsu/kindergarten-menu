@@ -89,6 +89,15 @@ export function resolveVisionParserConfig(env: ServerEnv): VisionParserConfig {
   const fallbackModel =
     readTrimmedEnv(env, 'AI_FALLBACK_MODEL') ?? DEFAULT_FALLBACK_MODEL;
 
+  const rawMaxOutputTokens = readTrimmedEnv(env, 'AI_MAX_OUTPUT_TOKENS');
+  let maxOutputTokens: number | undefined;
+  if (rawMaxOutputTokens !== undefined) {
+    const parsed = Number(rawMaxOutputTokens);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      maxOutputTokens = parsed;
+    }
+  }
+
   return {
     primary: primaryApiKey
       ? {
@@ -106,7 +115,7 @@ export function resolveVisionParserConfig(env: ServerEnv): VisionParserConfig {
           model: fallbackModel,
         }
       : null,
-    maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+    ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
   };
 }
 

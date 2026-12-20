@@ -3,6 +3,7 @@ import {
   Component,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type ErrorInfo,
   type FormEvent,
@@ -52,6 +53,7 @@ import {
   parseMenuImageToDraft,
   parseUploadedMenuImageToDraft,
   publishAdminDraft,
+  regeneratePublishedWeekAdvice,
   saveAdminPushSettings,
   saveAdminSettings,
   saveAdminWeek,
@@ -158,6 +160,7 @@ export default function AdminPage() {
     text: string;
   } | null>(null);
   const [syncPolling, setSyncPolling] = useState(false);
+  const runningPublishedWeeksRef = useRef<Set<string>>(new Set());
 
   const loadBootstrap = useCallback(async () => {
     const [data, drafts] = await Promise.all([
@@ -202,9 +205,12 @@ export default function AdminPage() {
 
   const hasRunningDraftAdvice =
     draftsData?.drafts.some((d) => d.adviceStatus === 'running') ?? false;
+  const hasRunningPublishedAdvice =
+    bootstrap?.weeks.some((w) => w.adviceStatus === 'running') ?? false;
   const hasRunningBackgroundWork =
     syncPolling ||
     hasRunningDraftAdvice ||
+    hasRunningPublishedAdvice ||
     Boolean(bootstrap?.dietarySyncStatus?.running);
 
   useEffect(() => {
@@ -224,6 +230,37 @@ export default function AdminPage() {
           if (drafts) {
             setDraftsData(drafts);
           }
+
+          // Detect published week adviceStatus transitions ('running' -> 'done' / 'failed')
+          const trackedRunning = runningPublishedWeeksRef.current;
+          if (trackedRunning.size > 0) {
+            const nextRunning = new Set<string>();
+            for (const weekStart of trackedRunning) {
+              const row = data.weeks.find((w) => w.week.weekStart === weekStart);
+              if (!row) {
+                continue;
+              }
+              if (row.adviceStatus === 'running') {
+                nextRunning.add(weekStart);
+              } else if (row.adviceStatus === 'done') {
+                setNotice({
+                  tone: 'success',
+                  title: '回家营养建议已更新',
+                  text: `已重新生成并保存 ${weekStart} 周的 AI 回家营养建议与菜品喜好分析。`,
+                });
+              } else if (row.adviceStatus === 'failed') {
+                setNotice({
+                  tone: 'danger',
+                  title: '回家营养建议生成未完成',
+                  text:
+                    row.adviceError ||
+                    `${weekStart} 周回家营养建议重算失败，请稍后重试。`,
+                });
+              }
+            }
+            runningPublishedWeeksRef.current = nextRunning;
+          }
+
           const status = data.dietarySyncStatus;
           if (syncPolling && (!status || !status.running)) {
             setSyncPolling(false);
@@ -547,6 +584,43 @@ export default function AdminPage() {
     }
   };
 
+  const handleRegeneratePublishedAdvice = async (weekStart: string) => {
+    setNotice(null);
+    try {
+      const updated = await regeneratePublishedWeekAdvice(weekStart);
+      runningPublishedWeeksRef.current.add(weekStart);
+      setBootstrap((prev) =>
+        prev
+          ? {
+              ...prev,
+              weeks: prev.weeks.map((row) =>
+                row.week.weekStart === weekStart ? updated : row,
+              ),
+              dietarySyncStatus: prev.dietarySyncStatus
+                ? { ...prev.dietarySyncStatus, running: true }
+                : prev.dietarySyncStatus,
+            }
+          : prev,
+      );
+      setNotice({
+        tone: 'info',
+        title: '正在后台重算回家营养建议…',
+        text: `已提交 ${weekStart} 周的 AI 营养建议与喜好标签重算，完成后将自动刷新预览。`,
+      });
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      setNotice({
+        tone: 'danger',
+        title: '回家营养建议生成失败',
+        text: err instanceof Error ? err.message : '请稍后重试',
+      });
+      throw err;
+    }
+  };
+
   const handleSaveSettings = async (
     nextSettings: PublicSettings,
     options?: { hadDietaryChanges?: boolean },
@@ -837,6 +911,7 @@ export default function AdminPage() {
                 onPublishDraft={handlePublishDraft}
                 onDeleteDraft={handleDeleteDraft}
                 onGenerateAdvice={handleGenerateAdvice}
+                onRegeneratePublishedAdvice={handleRegeneratePublishedAdvice}
                 onSavePublishedWeek={handleSavePublishedWeek}
                 onDeletePublishedWeek={handleDeletePublishedWeek}
               />

@@ -73,6 +73,7 @@ export interface AdminMenusTabProps {
   onGenerateAdvice: (
     week: MenuWeek,
   ) => Promise<{ week: MenuWeek; modelUsed: string }>;
+  onRegeneratePublishedAdvice?: (weekStart: string) => Promise<void>;
   onSavePublishedWeek: (
     week: MenuWeek,
     noticeTitle?: string,
@@ -194,6 +195,7 @@ export function AdminMenusTab({
   onPublishDraft,
   onDeleteDraft,
   onGenerateAdvice,
+  onRegeneratePublishedAdvice,
   onSavePublishedWeek,
   onDeletePublishedWeek,
 }: AdminMenusTabProps) {
@@ -232,6 +234,9 @@ export function AdminMenusTab({
   const [pushImmediately, setPushImmediately] = useState(false);
   const [publishingDraft, setPublishingDraft] = useState(false);
   const [generatingDraftAdvice, setGeneratingDraftAdvice] = useState(false);
+  const [draftAdviceInlineError, setDraftAdviceInlineError] = useState<
+    Record<string, string>
+  >({});
 
   // Published week selection: default to current week ([本周]) if published, else newest week
   const [selectedPublishedStart, setSelectedPublishedStart] = useState<
@@ -244,6 +249,9 @@ export function AdminMenusTab({
     return publishedWeeks[publishedWeeks.length - 1]?.week.weekStart ?? null;
   });
   const [regeneratingPublished, setRegeneratingPublished] = useState(false);
+  const [publishedAdviceInlineError, setPublishedAdviceInlineError] = useState<
+    Record<string, string>
+  >({});
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     title: string;
@@ -365,15 +373,26 @@ export function AdminMenusTab({
     if (!activeDraft || !activeDraftWeek) {
       return;
     }
+    const draftId = activeDraft.id;
     setGeneratingDraftAdvice(true);
+    setDraftAdviceInlineError((prev) => {
+      if (!(draftId in prev)) return prev;
+      const next = { ...prev };
+      delete next[draftId];
+      return next;
+    });
     try {
       const result = await onGenerateAdvice(activeDraftWeek);
       setDraftEdits((prev) => ({
         ...prev,
-        [activeDraft.id]: result.week,
+        [draftId]: result.week,
       }));
-    } catch {
-      // Parent AdminPage surfaces error notice
+    } catch (err) {
+      setDraftAdviceInlineError((prev) => ({
+        ...prev,
+        [draftId]:
+          err instanceof Error ? err.message : '回家营养建议生成失败，请稍后重试',
+      }));
     } finally {
       setGeneratingDraftAdvice(false);
     }
@@ -383,16 +402,31 @@ export function AdminMenusTab({
     if (!activePublished) {
       return;
     }
+    const weekStart = activePublished.week.weekStart;
     setRegeneratingPublished(true);
+    setPublishedAdviceInlineError((prev) => {
+      if (!(weekStart in prev)) return prev;
+      const next = { ...prev };
+      delete next[weekStart];
+      return next;
+    });
     try {
-      const result = await onGenerateAdvice(activePublished.week);
-      await onSavePublishedWeek(
-        result.week,
-        '回家营养建议已更新',
-        `已生成并更新本周 AI 回家营养建议（${result.modelUsed}）。`,
-      );
-    } catch {
-      // Parent AdminPage surfaces error notice
+      if (onRegeneratePublishedAdvice) {
+        await onRegeneratePublishedAdvice(weekStart);
+      } else {
+        const result = await onGenerateAdvice(activePublished.week);
+        await onSavePublishedWeek(
+          result.week,
+          '回家营养建议已更新',
+          `已生成并更新本周 AI 回家营养建议（${result.modelUsed}）。`,
+        );
+      }
+    } catch (err) {
+      setPublishedAdviceInlineError((prev) => ({
+        ...prev,
+        [weekStart]:
+          err instanceof Error ? err.message : '回家营养建议生成失败，请稍后重试',
+      }));
     } finally {
       setRegeneratingPublished(false);
     }
@@ -649,20 +683,43 @@ export function AdminMenusTab({
             </div>
           ) : null}
 
-          <AdminWeekPreview
-            key={`${activeDraft.id}-${activeDraftWeek.weekStart}`}
-            week={activeDraftWeek}
-            dietaryProfile={dietaryProfile}
-            adviceStatus={activeDraft.adviceStatus}
-            adviceError={activeDraft.adviceError}
-            saveDishLabel="更新预览"
-            onUpdateWeek={(nextWeek) => {
-              setDraftEdits((prev) => ({
-                ...prev,
-                [activeDraft.id]: nextWeek,
-              }));
-            }}
-          />
+          {(() => {
+            const effectiveDraftAdviceStatus = generatingDraftAdvice
+              ? 'running'
+              : draftAdviceInlineError[activeDraft.id]
+                ? 'failed'
+                : activeDraft.adviceStatus;
+            const effectiveDraftAdviceError =
+              draftAdviceInlineError[activeDraft.id] ?? activeDraft.adviceError;
+            return (
+              <>
+                {effectiveDraftAdviceStatus === 'running' ? (
+                  <Alert tone="info" title="AI 正在重算回家营养建议…">
+                    正在根据当前菜品与三轨饮食档案生成营养搭配与喜好分析，完成后将自动更新下方预览。
+                  </Alert>
+                ) : effectiveDraftAdviceStatus === 'failed' ? (
+                  <Alert tone="danger" title="AI 回家营养建议生成未完成">
+                    {effectiveDraftAdviceError || '模型响应异常，请稍后重试'}
+                  </Alert>
+                ) : null}
+
+                <AdminWeekPreview
+                  key={`${activeDraft.id}-${activeDraftWeek.weekStart}`}
+                  week={activeDraftWeek}
+                  dietaryProfile={dietaryProfile}
+                  adviceStatus={effectiveDraftAdviceStatus}
+                  adviceError={effectiveDraftAdviceError}
+                  saveDishLabel="更新预览"
+                  onUpdateWeek={(nextWeek) => {
+                    setDraftEdits((prev) => ({
+                      ...prev,
+                      [activeDraft.id]: nextWeek,
+                    }));
+                  }}
+                />
+              </>
+            );
+          })()}
 
           <div className={styles.publishBar}>
             <Checkbox
@@ -785,7 +842,10 @@ export function AdminMenusTab({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  loading={regeneratingPublished}
+                  loading={
+                    regeneratingPublished ||
+                    activePublished.adviceStatus === 'running'
+                  }
                   onClick={() => void handleRegeneratePublishedAdvice()}
                 >
                   <Sparkles
@@ -816,19 +876,47 @@ export function AdminMenusTab({
               </div>
             </div>
 
-            <AdminWeekPreview
-              key={activePublished.week.weekStart}
-              week={activePublished.week}
-              dietaryProfile={dietaryProfile}
-              saveDishLabel="保存修改"
-              onUpdateWeek={(nextWeek) =>
-                onSavePublishedWeek(
-                  nextWeek,
-                  '菜品已更新',
-                  `已保存 ${formatWeekRange(nextWeek)} 的单道菜品微调。`,
-                )
-              }
-            />
+            {(() => {
+              const publishedWeekStart = activePublished.week.weekStart;
+              const inlineError = publishedAdviceInlineError[publishedWeekStart];
+              const effectivePublishedAdviceStatus = regeneratingPublished
+                ? 'running'
+                : inlineError
+                  ? 'failed'
+                  : activePublished.adviceStatus;
+              const effectivePublishedAdviceError =
+                inlineError ?? activePublished.adviceError;
+              return (
+                <>
+                  {effectivePublishedAdviceStatus === 'running' ? (
+                    <Alert tone="info" title="AI 正在后台重算回家营养建议…">
+                      已提交本周 AI 回家营养建议与菜品喜好分析，完成后将自动刷新下方内容。
+                    </Alert>
+                  ) : effectivePublishedAdviceStatus === 'failed' ? (
+                    <Alert tone="danger" title="AI 回家营养建议生成未完成">
+                      {effectivePublishedAdviceError ||
+                        '模型响应异常，请稍后重试'}
+                    </Alert>
+                  ) : null}
+
+                  <AdminWeekPreview
+                    key={publishedWeekStart}
+                    week={activePublished.week}
+                    dietaryProfile={dietaryProfile}
+                    adviceStatus={effectivePublishedAdviceStatus}
+                    adviceError={effectivePublishedAdviceError}
+                    saveDishLabel="保存修改"
+                    onUpdateWeek={(nextWeek) =>
+                      onSavePublishedWeek(
+                        nextWeek,
+                        '菜品已更新',
+                        `已保存 ${formatWeekRange(nextWeek)} 的单道菜品微调。`,
+                      )
+                    }
+                  />
+                </>
+              );
+            })()}
           </>
         )}
       </BrickCard>

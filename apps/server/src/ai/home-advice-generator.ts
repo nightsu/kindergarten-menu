@@ -67,8 +67,74 @@ export class HomeAdviceGeneratorError extends Error {
   }
 }
 
-const DEFAULT_MAX_OUTPUT_TOKENS = 6144;
-const ADVICE_GENERATION_TIMEOUT_MS = 60_000;
+export class EmptyAdviceOutputError extends Error {
+  readonly alreadyRetriedWithoutJsonFormat = true;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'EmptyAdviceOutputError';
+  }
+}
+
+const DEFAULT_MAX_OUTPUT_TOKENS = 16_384;
+const COMPAT_FALLBACK_MAX_OUTPUT_TOKENS = 8192;
+const ADVICE_GENERATION_TIMEOUT_MS = 90_000;
+const DISLIKE_NEGATION_PREFIX_RE =
+  /(?:不爱吃|不喜欢|不吃|不爱|避开|避免|少吃|忌|不选|不用)[^，；,;。、]{0,4}$/;
+const CLAUSE_BREAK_RE = /[，；,;。、]/;
+const BOILED_EGG_GROUP_TERMS = [
+  '清水鸡蛋',
+  '清水土鸡蛋',
+  '清水鹌鹑蛋',
+  '清水蛋',
+  '水煮蛋',
+  '水煮鸡蛋',
+  '水煮土鸡蛋',
+  '水煮鹌鹑蛋',
+  '白煮蛋',
+  '白水蛋',
+] as const;
+const BOILED_EGG_GROUP_SET = new Set<string>(BOILED_EGG_GROUP_TERMS);
+
+function isNegatedDislikeMention(text: string, keyword: string): boolean {
+  const lowerText = text.toLowerCase();
+  const lowerKeyword = keyword.trim().toLowerCase();
+  if (!lowerKeyword) {
+    return false;
+  }
+
+  const terms = BOILED_EGG_GROUP_SET.has(lowerKeyword)
+    ? BOILED_EGG_GROUP_TERMS
+    : [lowerKeyword];
+
+  let foundAny = false;
+  for (const term of terms) {
+    let searchFrom = 0;
+    while (searchFrom < lowerText.length) {
+      const idx = lowerText.indexOf(term, searchFrom);
+      if (idx === -1) {
+        break;
+      }
+      foundAny = true;
+      const windowStart = Math.max(0, idx - 10);
+      const rawBefore = text.slice(windowStart, idx);
+      // Restrict to the same clause (after the last clause break before the keyword)
+      let clauseBefore = rawBefore;
+      for (let i = rawBefore.length - 1; i >= 0; i -= 1) {
+        if (CLAUSE_BREAK_RE.test(rawBefore[i]!)) {
+          clauseBefore = rawBefore.slice(i + 1);
+          break;
+        }
+      }
+      if (!DISLIKE_NEGATION_PREFIX_RE.test(clauseBefore)) {
+        return false;
+      }
+      searchFrom = idx + term.length;
+    }
+  }
+
+  return foundAny;
+}
 
 const DishAlertEntrySchema = z.object({
   likedHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
@@ -227,11 +293,117 @@ function buildUserPrompt(
 
 function stripMarkdownFences(rawText: string): string {
   const trimmed = rawText.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  if (!trimmed) {
+    return '';
+  }
+  const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(trimmed);
   if (fenced?.[1]) {
-    return fenced[1].trim();
+    const inner = fenced[1].trim();
+    if (inner.startsWith('{') && inner.endsWith('}')) {
+      return inner;
+    }
+    const innerFirst = inner.indexOf('{');
+    const innerLast = inner.lastIndexOf('}');
+    if (innerFirst !== -1 && innerLast > innerFirst) {
+      return inner.slice(innerFirst, innerLast + 1).trim();
+    }
+    return inner;
+  }
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+    const firstBrace = trimmed.indexOf('{');
+    const lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return trimmed.slice(firstBrace, lastBrace + 1).trim();
+    }
   }
   return trimmed;
+}
+
+function tryExtractValidJsonFromReasoning(
+  reasoningText: string | undefined,
+): string | null {
+  if (!reasoningText) {
+    return null;
+  }
+  const candidate = stripMarkdownFences(reasoningText);
+  if (!candidate.startsWith('{') || !candidate.endsWith('}')) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(candidate) as unknown;
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      'days' in parsed
+    ) {
+      return candidate;
+    }
+  } catch {
+    // Reasoning text may contain non-JSON braces before the final object; scan backwards for a parseable `{ "days": ... }` block
+    let endIdx = reasoningText.lastIndexOf('}');
+    while (endIdx > 0) {
+      const startIdx = reasoningText.lastIndexOf('{', endIdx);
+      if (startIdx === -1) {
+        break;
+      }
+      // Try progressively earlier `{` up to a bounded window
+      let probeStart = startIdx;
+      for (let hops = 0; hops < 24 && probeStart !== -1; hops += 1) {
+        const slice = reasoningText.slice(probeStart, endIdx + 1).trim();
+        if (slice.includes('"days"')) {
+          try {
+            const parsed = JSON.parse(slice) as unknown;
+            if (
+              typeof parsed === 'object' &&
+              parsed !== null &&
+              !Array.isArray(parsed) &&
+              'days' in parsed
+            ) {
+              return slice;
+            }
+          } catch {
+            // Keep scanning earlier `{`
+          }
+        }
+        probeStart =
+          probeStart > 0 ? reasoningText.lastIndexOf('{', probeStart - 1) : -1;
+      }
+      endIdx = reasoningText.lastIndexOf('}', endIdx - 1);
+    }
+  }
+  return null;
+}
+
+function isMaxTokensLimitError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof (err as { message?: unknown }).message === 'string'
+        ? (err as { message: string }).message
+        : String(err);
+  const statusCode =
+    typeof (err as { statusCode?: unknown }).statusCode === 'number'
+      ? (err as { statusCode: number }).statusCode
+      : typeof (err as { status?: unknown }).status === 'number'
+        ? (err as { status: number }).status
+        : undefined;
+  const responseBody =
+    typeof (err as { responseBody?: unknown }).responseBody === 'string'
+      ? (err as { responseBody: string }).responseBody
+      : '';
+  const combined = `${message} ${responseBody}`.toLowerCase();
+  if (statusCode !== undefined && statusCode !== 400 && statusCode !== 422) {
+    return false;
+  }
+  return (
+    combined.includes('max_tokens') ||
+    combined.includes('max_output_tokens') ||
+    combined.includes('max_completion_tokens')
+  );
 }
 
 function parseAndValidateAdvice(
@@ -315,31 +487,79 @@ function parseAndValidateAdvice(
   // Enforce dietary exclusion on positive recommendation fields (`shouldEat`).
   // Note: `headline` may legitimately say "少吃菠萝", so only check `shouldEat`
   // (plus `headline` segments before "少吃/忌/避").
-  const forbiddenTerms = [
-    ...expandAllergyKeywordsWithDerivatives(allergyKeywords),
-    ...dislikeKeywords,
-  ];
-  if (forbiddenTerms.length > 0) {
+  // Allergens + derivatives are a strict hard safety red-line.
+  // Non-allergy `dislikeKeywords` allow contrast/negation mentions (e.g. "既然不爱吃清水蛋，换成虾仁蒸水蛋")
+  // and filter a single offending `shouldEat` bullet when safe bullets remain, avoiding whole-week wipeout.
+  const allergyTerms = expandAllergyKeywordsWithDerivatives(allergyKeywords);
+  if (allergyTerms.length > 0 || dislikeKeywords.length > 0) {
     const violations: string[] = [];
     for (const date of servedDates) {
       const entry = byDate[date]!;
-      for (const item of entry.shouldEat) {
-        const hit = matchDislikes({ name: item, allergyAlt: null }, forbiddenTerms);
-        if (hit.hasMatch) {
+
+      if (allergyTerms.length > 0) {
+        for (const item of entry.shouldEat) {
+          const hit = matchDislikes({ name: item, allergyAlt: null }, allergyTerms);
+          if (hit.hasMatch) {
+            violations.push(
+              `${date} shouldEat 误推荐了需规避食材「${hit.matchedKeywords.join('、')}」（原文：${item}）`,
+            );
+          }
+        }
+        const positiveHeadline = entry.headline.split(/少吃|避开|避免|忌/)[0] ?? '';
+        const headlineHit = matchDislikes(
+          { name: positiveHeadline, allergyAlt: null },
+          allergyTerms,
+        );
+        if (headlineHit.hasMatch) {
           violations.push(
-            `${date} shouldEat 误推荐了需规避食材「${hit.matchedKeywords.join('、')}」（原文：${item}）`,
+            `${date} headline 宜补部分误含需规避食材「${headlineHit.matchedKeywords.join('、')}」`,
           );
         }
       }
-      const positiveHeadline = entry.headline.split(/少吃|避开|避免|忌/)[0] ?? '';
-      const headlineHit = matchDislikes(
-        { name: positiveHeadline, allergyAlt: null },
-        forbiddenTerms,
-      );
-      if (headlineHit.hasMatch) {
-        violations.push(
-          `${date} headline 宜补部分误含需规避食材「${headlineHit.matchedKeywords.join('、')}」`,
+
+      if (dislikeKeywords.length > 0) {
+        const offendingShouldEat: Array<{ item: string; matched: string[] }> = [];
+        const safeShouldEat: string[] = [];
+        for (const item of entry.shouldEat) {
+          const hit = matchDislikes(
+            { name: item, allergyAlt: null },
+            dislikeKeywords,
+          );
+          const allNegated =
+            hit.hasMatch &&
+            hit.matchedKeywords.every((kw) => isNegatedDislikeMention(item, kw));
+          if (hit.hasMatch && !allNegated) {
+            offendingShouldEat.push({ item, matched: hit.matchedKeywords });
+          } else {
+            safeShouldEat.push(item);
+          }
+        }
+
+        if (offendingShouldEat.length > 0) {
+          if (safeShouldEat.length >= 1) {
+            byDate[date] = {
+              ...entry,
+              shouldEat: safeShouldEat,
+            };
+          } else {
+            for (const bad of offendingShouldEat) {
+              violations.push(
+                `${date} shouldEat 误推荐了需规避食材「${bad.matched.join('、')}」（原文：${bad.item}）`,
+              );
+            }
+          }
+        }
+
+        const positiveHeadline = entry.headline.split(/少吃|避开|避免|忌/)[0] ?? '';
+        const headlineHit = matchDislikes(
+          { name: positiveHeadline, allergyAlt: null },
+          dislikeKeywords,
         );
+        if (headlineHit.hasMatch) {
+          violations.push(
+            `${date} headline 宜补部分误含需规避食材「${headlineHit.matchedKeywords.join('、')}」`,
+          );
+        }
       }
     }
     if (violations.length > 0) {
@@ -476,29 +696,120 @@ function buildStampedDietaryFlags(
   });
 }
 
-export const defaultAdviceTextGenerator: AdviceTextGenerator = async (req) => {
-  const provider = createOpenAICompatible({
-    name: req.modelConfig.providerName,
-    apiKey: req.modelConfig.apiKey,
-    baseURL: req.modelConfig.baseUrl,
-  });
+export interface AdviceSdkGenerateResult {
+  text: string;
+  finishReason?: string;
+  reasoningText?: string;
+}
 
-  const result = await generateText({
-    model: provider.chatModel(req.modelConfig.model),
-    system: req.systemPrompt,
-    prompt: req.userPrompt,
-    maxOutputTokens: req.maxOutputTokens,
-    temperature: 0.3,
-    abortSignal: AbortSignal.timeout(ADVICE_GENERATION_TIMEOUT_MS),
-    providerOptions: {
-      [req.modelConfig.providerName]: {
-        response_format: { type: 'json_object' },
-      },
-    },
-  });
+export type AdviceSdkGenerateFn = (params: {
+  model: ReturnType<ReturnType<typeof createOpenAICompatible>['chatModel']>;
+  system: string;
+  prompt: string;
+  maxOutputTokens?: number;
+  temperature: number;
+  abortSignal: AbortSignal;
+  providerOptions?: Record<string, Record<string, unknown>>;
+}) => Promise<AdviceSdkGenerateResult>;
 
-  return result.text;
-};
+export function createDefaultAdviceTextGenerator(
+  sdkGenerateText: AdviceSdkGenerateFn = generateText as unknown as AdviceSdkGenerateFn,
+): AdviceTextGenerator {
+  return async (req) => {
+    const provider = createOpenAICompatible({
+      name: req.modelConfig.providerName,
+      apiKey: req.modelConfig.apiKey,
+      baseURL: req.modelConfig.baseUrl,
+    });
+    const model = provider.chatModel(req.modelConfig.model);
+
+    const invoke = async (options: {
+      maxOutputTokens?: number;
+      useJsonObjectFormat: boolean;
+    }): Promise<AdviceSdkGenerateResult> => {
+      return sdkGenerateText({
+        model,
+        system: req.systemPrompt,
+        prompt: req.userPrompt,
+        ...(options.maxOutputTokens !== undefined
+          ? { maxOutputTokens: options.maxOutputTokens }
+          : {}),
+        temperature: 0.3,
+        abortSignal: AbortSignal.timeout(ADVICE_GENERATION_TIMEOUT_MS),
+        ...(options.useJsonObjectFormat
+          ? {
+              providerOptions: {
+                [req.modelConfig.providerName]: {
+                  response_format: { type: 'json_object' },
+                },
+              },
+            }
+          : {}),
+      });
+    };
+
+    let effectiveMaxTokens: number | undefined = req.maxOutputTokens;
+    let firstResult: AdviceSdkGenerateResult;
+    try {
+      firstResult = await invoke({
+        maxOutputTokens: effectiveMaxTokens,
+        useJsonObjectFormat: true,
+      });
+    } catch (err) {
+      if (
+        effectiveMaxTokens > COMPAT_FALLBACK_MAX_OUTPUT_TOKENS &&
+        isMaxTokensLimitError(err)
+      ) {
+        effectiveMaxTokens = COMPAT_FALLBACK_MAX_OUTPUT_TOKENS;
+        firstResult = await invoke({
+          maxOutputTokens: effectiveMaxTokens,
+          useJsonObjectFormat: true,
+        });
+      } else {
+        throw err;
+      }
+    }
+
+    if (firstResult.text.trim().length > 0) {
+      return firstResult.text;
+    }
+
+    // Some reasoning models emit the final JSON inside reasoning_content when truncated or misrouted
+    const recoveredFromFirstReasoning = tryExtractValidJsonFromReasoning(
+      firstResult.reasoningText,
+    );
+    if (recoveredFromFirstReasoning) {
+      return recoveredFromFirstReasoning;
+    }
+
+    // Some OpenAI-compatible reasoning models return empty content when `response_format: json_object`
+    // is combined with thinking mode. Retry once without `response_format` while preserving the effective token cap.
+    const fallbackResult = await invoke({
+      maxOutputTokens: effectiveMaxTokens,
+      useJsonObjectFormat: false,
+    });
+
+    if (fallbackResult.text.trim().length > 0) {
+      return fallbackResult.text;
+    }
+
+    const recoveredFromFallbackReasoning = tryExtractValidJsonFromReasoning(
+      fallbackResult.reasoningText,
+    );
+    if (recoveredFromFallbackReasoning) {
+      return recoveredFromFallbackReasoning;
+    }
+
+    const finishReason =
+      fallbackResult.finishReason ?? firstResult.finishReason ?? 'unknown';
+    throw new EmptyAdviceOutputError(
+      `模型返回了空正文（finishReason=${finishReason}），可能被推理过程耗尽输出预算`,
+    );
+  };
+}
+
+export const defaultAdviceTextGenerator: AdviceTextGenerator =
+  createDefaultAdviceTextGenerator();
 
 export class OpenAICompatibleHomeAdviceGenerator
   implements HomeAdviceGeneratorPort
@@ -531,7 +842,11 @@ export class OpenAICompatibleHomeAdviceGenerator
         byDate: Record<string, HomeAdvice>;
         dishAlerts: Record<string, DishAlertEntry>;
       }
-    | { ok: false; feedback: string }
+    | {
+        ok: false;
+        feedback: string;
+        retryableWithValidationFeedback: boolean;
+      }
   > {
     try {
       const rawText = await this.generate({
@@ -547,16 +862,23 @@ export class OpenAICompatibleHomeAdviceGenerator
         maxOutputTokens:
           this.config.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
       });
-      return parseAndValidateAdvice(
+      const validated = parseAndValidateAdvice(
         rawText,
         servedDays.map((d) => d.date),
         allergyKeywords,
         dislikeKeywords,
         likedKeywords,
       );
+      return validated.ok
+        ? validated
+        : { ...validated, retryableWithValidationFeedback: true };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      return { ok: false, feedback: `模型调用异常：${message}` };
+      return {
+        ok: false,
+        feedback: `模型调用异常：${message}`,
+        retryableWithValidationFeedback: false,
+      };
     }
   }
 
@@ -657,23 +979,25 @@ export class OpenAICompatibleHomeAdviceGenerator
       }
       lastFeedback = first.feedback;
 
-      const retry = await this.runSingleAttempt(
-        primary,
-        servedDays,
-        allergyKeywords,
-        dislikeKeywords,
-        likedKeywords,
-        first.feedback,
-      );
-      if (retry.ok) {
-        return {
-          week: attachAdvice(retry.byDate, retry.dishAlerts),
-          modelUsed: primary.model,
-          retried: true,
-          usedFallback: false,
-        };
+      if (first.retryableWithValidationFeedback) {
+        const retry = await this.runSingleAttempt(
+          primary,
+          servedDays,
+          allergyKeywords,
+          dislikeKeywords,
+          likedKeywords,
+          first.feedback,
+        );
+        if (retry.ok) {
+          return {
+            week: attachAdvice(retry.byDate, retry.dishAlerts),
+            modelUsed: primary.model,
+            retried: true,
+            usedFallback: false,
+          };
+        }
+        lastFeedback = retry.feedback;
       }
-      lastFeedback = retry.feedback;
     }
 
     if (fallback) {

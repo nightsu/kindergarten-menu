@@ -11,9 +11,13 @@ import {
 } from '@kabu-menu/shared';
 import {
   OpenAICompatibleHomeAdviceGenerator,
+  createDefaultAdviceTextGenerator,
+  createHomeAdviceGeneratorFromEnv,
   type AdviceCompletionRequest,
+  type AdviceSdkGenerateFn,
   type HomeAdviceGeneratorPort,
 } from '../src/ai/home-advice-generator.js';
+import { resolveVisionParserConfig } from '../src/ai/vision-parser.js';
 import { createApp } from '../src/app.js';
 
 const tempDirs: string[] = [];
@@ -1278,6 +1282,547 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
       expect(pubBody.availableWeeks[0]?.weekStart).toBe('2026-12-14');
       expect(pubBody.availableWeeks[0]?.revision).toBe(healedWeek?.revision);
       expect(pubBody.availableWeeks[0]?.updatedAt).toBe(healedWeek?.updatedAt);
+    } finally {
+      close();
+    }
+  });
+
+  it('uses 16384 default maxOutputTokens for HomeAdviceGenerator without inheriting vision 8192 cap, supports AI_MAX_OUTPUT_TOKENS override, and recovers from empty-string reasoning responses, prose-wrapped JSON, and max_tokens 400 errors', async () => {
+    const week = makeWeekWithServedAndEmptyDays();
+    const validResponseJson = JSON.stringify({
+      days: { '2026-12-14': SAMPLE_ADVICE },
+      dishAlerts: {},
+    });
+
+    // 1. resolveVisionParserConfig leaves maxOutputTokens undefined by default so HomeAdviceGenerator uses 16384
+    const defaultCfg = resolveVisionParserConfig({
+      NODE_ENV: 'test',
+      AI_API_KEY: 'sk-primary',
+    });
+    expect(defaultCfg.maxOutputTokens).toBeUndefined();
+
+    const envOverrideCfg = resolveVisionParserConfig({
+      NODE_ENV: 'test',
+      AI_API_KEY: 'sk-primary',
+      AI_MAX_OUTPUT_TOKENS: '12000',
+    });
+    expect(envOverrideCfg.maxOutputTokens).toBe(12000);
+
+    const observedTokens: number[] = [];
+    const envGen = createHomeAdviceGeneratorFromEnv({
+      NODE_ENV: 'test',
+      AI_API_KEY: 'sk-primary',
+    });
+    expect(envGen.isConfigured?.()).toBe(true);
+
+    const tokenProbeGenerator = new OpenAICompatibleHomeAdviceGenerator(
+      defaultCfg,
+      async (req) => {
+        observedTokens.push(req.maxOutputTokens);
+        return `好的，以下是本周回家营养搭配建议：\n${validResponseJson}\n希望宝宝吃得开心！`;
+      },
+    );
+    const proseResult = await tokenProbeGenerator.populateWeekAdvice({
+      week,
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(observedTokens).toEqual([16_384]);
+    expect(proseResult.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+    // 2. defaultAdviceTextGenerator retries without response_format when first call returns empty text
+    const emptyThenProseCalls: Array<{
+      maxOutputTokens?: number;
+      hasResponseFormat: boolean;
+    }> = [];
+    const emptyThenProseSdk: AdviceSdkGenerateFn = async (params) => {
+      emptyThenProseCalls.push({
+        maxOutputTokens: params.maxOutputTokens,
+        hasResponseFormat: Boolean(params.providerOptions),
+      });
+      if (emptyThenProseCalls.length === 1) {
+        return { text: '', finishReason: 'length', reasoningText: 'thinking...' };
+      }
+      return {
+        text: `结果如下：\n${validResponseJson}`,
+        finishReason: 'stop',
+      };
+    };
+    const emptyFallbackGen = new OpenAICompatibleHomeAdviceGenerator(
+      defaultCfg,
+      createDefaultAdviceTextGenerator(emptyThenProseSdk),
+    );
+    const recovered = await emptyFallbackGen.populateWeekAdvice({
+      week,
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(emptyThenProseCalls).toEqual([
+      { maxOutputTokens: 16_384, hasResponseFormat: true },
+      { maxOutputTokens: 16_384, hasResponseFormat: false },
+    ]);
+    expect(recovered.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+    // 3. defaultAdviceTextGenerator recovers valid JSON embedded in reasoningText without a second network call
+    const reasoningRecoverySdk = vi.fn<AdviceSdkGenerateFn>(async () => ({
+      text: '',
+      finishReason: 'length',
+      reasoningText: `先分析一下每日菜品。\n最终输出：${validResponseJson}`,
+    }));
+    const reasoningRecoveryGen = new OpenAICompatibleHomeAdviceGenerator(
+      defaultCfg,
+      createDefaultAdviceTextGenerator(reasoningRecoverySdk),
+    );
+    const reasoningRecovered = await reasoningRecoveryGen.populateWeekAdvice({
+      week,
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(reasoningRecoverySdk).toHaveBeenCalledTimes(1);
+    expect(reasoningRecovered.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+    // 4. defaultAdviceTextGenerator retries with 8192 when provider rejects 16384 max_tokens with HTTP 400
+    const maxTokensCalls: Array<number | undefined> = [];
+    const maxTokens400Sdk: AdviceSdkGenerateFn = async (params) => {
+      maxTokensCalls.push(params.maxOutputTokens);
+      if (maxTokensCalls.length === 1) {
+        const err = new Error('Invalid max_tokens value, the valid range is [1, 8192]');
+        Object.assign(err, { statusCode: 400 });
+        throw err;
+      }
+      return { text: validResponseJson, finishReason: 'stop' };
+    };
+    const compatGen = new OpenAICompatibleHomeAdviceGenerator(
+      defaultCfg,
+      createDefaultAdviceTextGenerator(maxTokens400Sdk),
+    );
+    const compatResult = await compatGen.populateWeekAdvice({
+      week,
+      dislikeKeywords: ['菠萝'],
+    });
+    expect(maxTokensCalls).toEqual([16_384, 8192]);
+    expect(compatResult.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+    // 5. Persistent empty text surfaces clear finishReason diagnostic without multiplying primary calls (at most 2 SDK calls, not 4)
+    const alwaysEmptySdk = vi.fn<AdviceSdkGenerateFn>(async () => ({
+      text: '   ',
+      finishReason: 'length',
+      reasoningText: 'still thinking without json...',
+    }));
+    const alwaysEmptyGen = new OpenAICompatibleHomeAdviceGenerator(
+      { primary: defaultCfg.primary, fallback: null },
+      createDefaultAdviceTextGenerator(alwaysEmptySdk),
+    );
+    await expect(
+      alwaysEmptyGen.populateWeekAdvice({ week, dislikeKeywords: ['菠萝'] }),
+    ).rejects.toThrow(/finishReason=length/);
+    expect(alwaysEmptySdk).toHaveBeenCalledTimes(2);
+
+    // 6. Dislike contrast mention in shouldEat does not wipe out the week, while positive swaps ("把苹果换成菠萝") are still caught
+    const contrastGen = new OpenAICompatibleHomeAdviceGenerator(
+      { primary: defaultCfg.primary, fallback: null },
+      async () =>
+        JSON.stringify({
+          days: {
+            '2026-12-14': {
+              headline: '宜补虾仁蒸水蛋与绿叶菜 · 晚餐清淡',
+              summary: SAMPLE_ADVICE.summary,
+              shouldEat: [
+                '既然在园不爱吃清水蛋，放学可做虾仁蒸水蛋补蛋白',
+                '蒜蓉西兰花补深色绿叶菜维 C',
+              ],
+              avoidOrLess: SAMPLE_ADVICE.avoidOrLess,
+            },
+          },
+          dishAlerts: {},
+        }),
+    );
+    const contrastResult = await contrastGen.populateWeekAdvice({
+      week,
+      dislikeKeywords: ['清水蛋'],
+    });
+    expect(contrastResult.retried).toBe(false);
+    expect(contrastResult.week.days[0]?.homeAdvice?.shouldEat[0]).toContain(
+      '虾仁蒸水蛋',
+    );
+
+    const positiveSwapCalls = vi.fn(async () =>
+      JSON.stringify({
+        days: {
+          '2026-12-14': {
+            headline: '宜补清蒸鲈鱼与绿叶菜 · 晚餐清淡',
+            summary: SAMPLE_ADVICE.summary,
+            shouldEat: ['放学水果可以把苹果换成菠萝补维 C'],
+            avoidOrLess: SAMPLE_ADVICE.avoidOrLess,
+          },
+        },
+        dishAlerts: {},
+      }),
+    );
+    const positiveSwapGen = new OpenAICompatibleHomeAdviceGenerator(
+      { primary: defaultCfg.primary, fallback: null },
+      positiveSwapCalls,
+    );
+    await expect(
+      positiveSwapGen.populateWeekAdvice({
+        week,
+        dislikeKeywords: ['菠萝'],
+      }),
+    ).rejects.toThrow(/违反过敏\/忌口规避红线/);
+    expect(positiveSwapCalls).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports async POST /api/admin/weeks/:weekStart/advice/regenerate with auth/CSRF/shortcut-isolation, running->done DB update, and failed error surfacing', async () => {
+    const dir = makeTempDir();
+    let nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+    const baseWeek = makeWeekWithServedAndEmptyDays();
+
+    let gateResolve!: () => void;
+    let gate = new Promise<void>((resolve) => {
+      gateResolve = resolve;
+    });
+    let shouldFail = false;
+
+    const { app, db, close } = createApp({
+      dbPath: path.join(dir, 'regen-published.db'),
+      uploadsDir: path.join(dir, 'uploads'),
+      draftsDir: path.join(dir, 'drafts'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => {
+        nowMs += 1000;
+        return nowMs;
+      },
+      homeAdviceGenerator: {
+        isConfigured: () => true,
+        populateWeekAdvice: async ({ week }) => {
+          await gate;
+          if (shouldFail) {
+            throw new Error(
+              '回家营养建议生成失败：模型返回了空正文（finishReason=length）',
+            );
+          }
+          return {
+            week: {
+              ...week,
+              days: week.days.map((d) =>
+                dayHasServedDishes(d)
+                  ? { ...d, homeAdvice: SAMPLE_ADVICE }
+                  : { ...d, homeAdvice: null },
+              ),
+            },
+            modelUsed: 'deepseek-flash',
+            retried: false,
+            usedFallback: false,
+          };
+        },
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+        SHORTCUT_DRAFT_TOKEN: 'shortcut-token-0123456789abcdef',
+      },
+    });
+
+    try {
+      db.upsertWeek(baseWeek, null, new Date(nowMs).toISOString());
+
+      // 1. Auth, CSRF & Shortcut isolation
+      const unauth = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { 'X-Admin-Request': '1' } },
+      );
+      expect(unauth.status).toBe(401);
+
+      const shortcutRes = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer shortcut-token-0123456789abcdef',
+          },
+        },
+      );
+      expect(shortcutRes.status).toBe(403);
+
+      const cookie = await loginAsAdmin(app);
+      const noCsrf = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { Cookie: cookie } },
+      );
+      expect(noCsrf.status).toBe(403);
+
+      const badMonday = await app.request(
+        '/api/admin/weeks/2026-12-15/advice/regenerate',
+        {
+          method: 'POST',
+          headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        },
+      );
+      expect(badMonday.status).toBe(400);
+
+      const notFound = await app.request(
+        '/api/admin/weeks/2026-12-21/advice/regenerate',
+        {
+          method: 'POST',
+          headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        },
+      );
+      expect(notFound.status).toBe(404);
+
+      // 2. Immediate 202 with adviceStatus='running', then background completion updates DB & adviceStatus='done'
+      const startRes = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        {
+          method: 'POST',
+          headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        },
+      );
+      expect(startRes.status).toBe(202);
+      const startBody = (await startRes.json()) as {
+        adviceStatus?: string;
+        adviceError?: string | null;
+      };
+      expect(startBody.adviceStatus).toBe('running');
+      expect(startBody.adviceError).toBeNull();
+
+      gateResolve();
+      await new Promise((r) => setTimeout(r, 30));
+
+      const doneRes = await app.request('/api/admin/weeks/2026-12-14', {
+        headers: { Cookie: cookie },
+      });
+      expect(doneRes.status).toBe(200);
+      const doneBody = (await doneRes.json()) as {
+        week: MenuWeek;
+        adviceStatus?: string;
+        adviceError?: string | null;
+      };
+      expect(doneBody.adviceStatus).toBe('done');
+      expect(doneBody.adviceError).toBeNull();
+      expect(doneBody.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+      // 3. Failure surfaces adviceStatus='failed' + adviceError on AdminWeekResponse & bootstrap
+      shouldFail = true;
+      gate = new Promise<void>((resolve) => {
+        gateResolve = resolve;
+      });
+      const failStartRes = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        {
+          method: 'POST',
+          headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        },
+      );
+      expect(failStartRes.status).toBe(202);
+      gateResolve();
+      await new Promise((r) => setTimeout(r, 30));
+
+      const bootRes = await app.request('/api/admin/bootstrap', {
+        headers: { Cookie: cookie },
+      });
+      expect(bootRes.status).toBe(200);
+      const bootBody = (await bootRes.json()) as {
+        weeks: Array<{
+          week: MenuWeek;
+          adviceStatus?: string;
+          adviceError?: string | null;
+        }>;
+      };
+      expect(bootBody.weeks[0]?.adviceStatus).toBe('failed');
+      expect(bootBody.weeks[0]?.adviceError).toContain('finishReason=length');
+    } finally {
+      close();
+    }
+  });
+
+  it('deduplicates rapid double regeneration requests in-flight and clears stale failed status after subsequent sync or save', async () => {
+    const dir = makeTempDir();
+    let nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+    const baseWeek = makeWeekWithServedAndEmptyDays();
+
+    let gateResolve!: () => void;
+    let gate = new Promise<void>((resolve) => {
+      gateResolve = resolve;
+    });
+    let shouldFail = false;
+
+    const populateSpy = vi.fn(
+      async ({
+        week,
+        allergyKeywords,
+        dislikeKeywords,
+        likedKeywords,
+      }: {
+        week: MenuWeek;
+        allergyKeywords?: readonly string[];
+        dislikeKeywords: readonly string[];
+        likedKeywords?: readonly string[];
+      }) => {
+        await gate;
+        if (shouldFail) {
+          throw new Error('Upstream AI error');
+        }
+        const profileHash = buildDietaryProfileKey({
+          allergyKeywords,
+          dislikeKeywords,
+          likedKeywords,
+        });
+        const stampDishes = (dishes: MenuWeek['days'][number]['meals']['breakfast']) =>
+          dishes?.map((dish) => ({
+            ...dish,
+            dietaryFlags: {
+              likedHits: [],
+              dislikeHits: [],
+              allergyHits: [],
+              altLikedHits: [],
+              altDislikeHits: [],
+              altAllergyHits: [],
+              profileHash,
+            },
+          })) ?? null;
+
+        return {
+          week: {
+            ...week,
+            days: week.days.map((d) =>
+              dayHasServedDishes(d)
+                ? {
+                    ...d,
+                    homeAdvice: SAMPLE_ADVICE,
+                    meals: {
+                      breakfast: stampDishes(d.meals.breakfast),
+                      morning_snack: stampDishes(d.meals.morning_snack),
+                      lunch: stampDishes(d.meals.lunch),
+                      afternoon_snack: stampDishes(d.meals.afternoon_snack),
+                      dinner: stampDishes(d.meals.dinner),
+                    },
+                  }
+                : { ...d, homeAdvice: null },
+            ),
+          },
+          modelUsed: 'deepseek-flash',
+          retried: false,
+          usedFallback: false,
+        };
+      },
+    );
+
+    const { app, db, close } = createApp({
+      dbPath: path.join(dir, 'dedupe-and-clear.db'),
+      uploadsDir: path.join(dir, 'uploads'),
+      draftsDir: path.join(dir, 'drafts'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => {
+        nowMs += 1000;
+        return nowMs;
+      },
+      homeAdviceGenerator: {
+        isConfigured: () => true,
+        populateWeekAdvice: populateSpy,
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      },
+    });
+
+    try {
+      db.upsertWeek(baseWeek, null, new Date(nowMs).toISOString());
+      const cookie = await loginAsAdmin(app);
+      const writeHeaders = {
+        Cookie: cookie,
+        'X-Admin-Request': '1',
+        'Content-Type': 'application/json',
+      };
+
+      // 1. Rapid double POST /advice/regenerate while running deduplicates in-flight
+      const firstReq = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { Cookie: cookie, 'X-Admin-Request': '1' } },
+      );
+      const secondReq = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { Cookie: cookie, 'X-Admin-Request': '1' } },
+      );
+      expect(firstReq.status).toBe(202);
+      expect(secondReq.status).toBe(202);
+      expect(populateSpy).toHaveBeenCalledTimes(1);
+
+      gateResolve();
+      await new Promise((r) => setTimeout(r, 30));
+
+      // 2. Trigger a failure so published week enters stale 'failed' state
+      shouldFail = true;
+      gate = Promise.resolve();
+      const failReq = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { Cookie: cookie, 'X-Admin-Request': '1' } },
+      );
+      expect(failReq.status).toBe(202);
+      await new Promise((r) => setTimeout(r, 30));
+
+      const failedWeekRes = await app.request('/api/admin/weeks/2026-12-14', {
+        headers: { Cookie: cookie },
+      });
+      const failedWeekBody = (await failedWeekRes.json()) as {
+        week: MenuWeek;
+        adviceStatus?: string;
+        adviceError?: string | null;
+      };
+      expect(failedWeekBody.adviceStatus).toBe('failed');
+      expect(failedWeekBody.adviceError).toContain('Upstream AI error');
+
+      // 3. Saving a complete, fresh week via PUT /api/admin/weeks/:weekStart clears stale 'failed' status
+      shouldFail = false;
+      const saveRes = await app.request('/api/admin/weeks/2026-12-14', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify(failedWeekBody.week),
+      });
+      expect(saveRes.status).toBe(200);
+      const saveBody = (await saveRes.json()) as {
+        adviceStatus?: string;
+        adviceError?: string | null;
+      };
+      expect(saveBody.adviceStatus).toBeUndefined();
+      expect(saveBody.adviceError).toBeUndefined();
+
+      // 4. Trigger failure again, then verify successful PUT /api/admin/settings dietary sync clears 'failed'
+      shouldFail = true;
+      const failReq2 = await app.request(
+        '/api/admin/weeks/2026-12-14/advice/regenerate',
+        { method: 'POST', headers: { Cookie: cookie, 'X-Admin-Request': '1' } },
+      );
+      expect(failReq2.status).toBe(202);
+      await new Promise((r) => setTimeout(r, 30));
+
+      const failedAgain = (await (
+        await app.request('/api/admin/weeks/2026-12-14', {
+          headers: { Cookie: cookie },
+        })
+      ).json()) as { adviceStatus?: string };
+      expect(failedAgain.adviceStatus).toBe('failed');
+
+      shouldFail = false;
+      const currentSettings = db.getPublicSettings();
+      const syncRes = await app.request('/api/admin/settings', {
+        method: 'PUT',
+        headers: writeHeaders,
+        body: JSON.stringify({
+          ...currentSettings,
+          likedKeywords: ['清蒸鱼'],
+        }),
+      });
+      expect(syncRes.status).toBe(200);
+
+      const afterSyncBody = (await (
+        await app.request('/api/admin/weeks/2026-12-14', {
+          headers: { Cookie: cookie },
+        })
+      ).json()) as { adviceStatus?: string; adviceError?: string | null };
+      expect(afterSyncBody.adviceStatus).toBeUndefined();
+      expect(afterSyncBody.adviceError).toBeUndefined();
     } finally {
       close();
     }

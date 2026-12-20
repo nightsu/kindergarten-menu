@@ -252,6 +252,14 @@ export const MenuRevisionSummarySchema = z.object({
 });
 export type MenuRevisionSummary = z.infer<typeof MenuRevisionSummarySchema>;
 
+export const DraftAdviceStatusSchema = z.enum([
+  'idle',
+  'running',
+  'done',
+  'failed',
+]);
+export type DraftAdviceStatus = z.infer<typeof DraftAdviceStatusSchema>;
+
 export const AdminWeekResponseSchema = z.object({
   week: MenuWeekSchema,
   imageUrl: z.string().nullable(),
@@ -259,6 +267,8 @@ export const AdminWeekResponseSchema = z.object({
   hasPreviousRevision: z.boolean(),
   previousRevision: MenuRevisionSummarySchema.nullable(),
   updatedAt: z.string(),
+  adviceStatus: DraftAdviceStatusSchema.optional(),
+  adviceError: z.string().nullable().optional(),
 });
 export type AdminWeekResponse = z.infer<typeof AdminWeekResponseSchema>;
 
@@ -398,14 +408,6 @@ export const DraftWarningSchema = z.object({
   slots: z.array(MealSlotSchema).optional(),
 });
 export type DraftWarning = z.infer<typeof DraftWarningSchema>;
-
-export const DraftAdviceStatusSchema = z.enum([
-  'idle',
-  'running',
-  'done',
-  'failed',
-]);
-export type DraftAdviceStatus = z.infer<typeof DraftAdviceStatusSchema>;
 
 export const MenuDraftResponseSchema = z.object({
   id: z.string().min(1),

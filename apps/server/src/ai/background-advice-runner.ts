@@ -23,6 +23,14 @@ export interface BackgroundAdviceRunnerOptions {
   adviceQuotaLimiter?: DualLayerRateLimiter;
   clock: () => number;
   onPublishedWeekEnriched?: (weekStart: string) => void;
+  isDietarySyncRunning?: () => boolean;
+}
+
+export interface PublishedWeekRegenResult {
+  started: boolean;
+  error?: string;
+  statusCode?: 404 | 429 | 503;
+  retryAfterSeconds?: number;
 }
 
 const MAX_PUBLISHED_HEAL_ATTEMPTS = 2;
@@ -163,9 +171,13 @@ export class BackgroundAdviceRunner {
   private readonly adviceQuotaLimiter?: DualLayerRateLimiter;
   private readonly clock: () => number;
   private readonly onPublishedWeekEnriched?: (weekStart: string) => void;
+  private readonly isDietarySyncRunning?: () => boolean;
 
   private readonly draftStates = new Map<string, DraftAdviceState>();
+  private readonly publishedWeekStates = new Map<string, DraftAdviceState>();
   private readonly activePublishedWeeks = new Map<string, number>();
+  private readonly publishedRunSeq = new Map<string, number>();
+  private nextRunSeq = 0;
   private cancelled = false;
   private generation = 0;
 
@@ -176,6 +188,7 @@ export class BackgroundAdviceRunner {
     this.adviceQuotaLimiter = options.adviceQuotaLimiter;
     this.clock = options.clock;
     this.onPublishedWeekEnriched = options.onPublishedWeekEnriched;
+    this.isDietarySyncRunning = options.isDietarySyncRunning;
   }
 
   isAdviceConfigured(): boolean {
@@ -191,6 +204,26 @@ export class BackgroundAdviceRunner {
 
   clearDraftState(draftId: string): void {
     this.draftStates.delete(draftId);
+  }
+
+  getPublishedWeekState(weekStart: string): DraftAdviceState {
+    return (
+      this.publishedWeekStates.get(weekStart) ?? { status: 'idle', error: null }
+    );
+  }
+
+  clearPublishedWeekState(weekStart: string): void {
+    this.publishedWeekStates.delete(weekStart);
+    // Advance runSeq monotonically instead of deleting so any older in-flight
+    // run for this weekStart cannot collide after delete -> recreate -> regenerate.
+    this.nextPublishedRunSeq(weekStart);
+  }
+
+  markPublishedWeekClean(weekStart: string): void {
+    const state = this.publishedWeekStates.get(weekStart);
+    if (state && state.status !== 'running') {
+      this.publishedWeekStates.delete(weekStart);
+    }
   }
 
   pruneStaleDraftStates(activeDraftIds: ReadonlySet<string>): void {
@@ -348,6 +381,84 @@ export class BackgroundAdviceRunner {
     return true;
   }
 
+  private nextPublishedRunSeq(weekStart: string): number {
+    this.nextRunSeq += 1;
+    this.publishedRunSeq.set(weekStart, this.nextRunSeq);
+    return this.nextRunSeq;
+  }
+
+  private isLatestPublishedRun(weekStart: string, runSeq: number): boolean {
+    return this.publishedRunSeq.get(weekStart) === runSeq;
+  }
+
+  enqueuePublishedWeekRegeneration(
+    weekStart: string,
+    clientIp = 'admin',
+  ): PublishedWeekRegenResult {
+    if (this.cancelled) {
+      return {
+        started: false,
+        statusCode: 503,
+        error: '服务正在关闭，请稍后重试',
+      };
+    }
+
+    const row = this.db.getAdminWeek(weekStart);
+    if (!row) {
+      return {
+        started: false,
+        statusCode: 404,
+        error: 'Menu week not found',
+      };
+    }
+
+    if (!this.isAdviceConfigured()) {
+      return {
+        started: false,
+        statusCode: 503,
+        error: 'AI 模型未配置：请设置 AI_API_KEY（或 DEEPSEEK_API_KEY）',
+      };
+    }
+
+    // Deduplicate in-flight regeneration/auto-heal for the same week without burning extra quota
+    if (this.getPublishedWeekState(weekStart).status === 'running') {
+      return { started: true };
+    }
+
+    let settings: PublicSettings;
+    try {
+      settings = this.db.getPublicSettings();
+    } catch {
+      return {
+        started: false,
+        statusCode: 503,
+        error: '无法读取饮食档案设置',
+      };
+    }
+
+    if (this.adviceQuotaLimiter) {
+      const limit = this.adviceQuotaLimiter.check(clientIp);
+      if (!limit.allowed) {
+        return {
+          started: false,
+          statusCode: 429,
+          error: '营养建议生成过于频繁，请稍后再试',
+          retryAfterSeconds: limit.retryAfterSeconds,
+        };
+      }
+      this.adviceQuotaLimiter.recordAttempt(clientIp);
+    }
+
+    this.runPublishedWeekEnrichment({
+      savedRow: row,
+      clientIp,
+      attempt: 1,
+      forceRegenerate: true,
+      prefetchedSettings: settings,
+    });
+    return { started: true };
+  }
+
   enqueuePublishedWeekAutoHeal(
     savedRow: WeeklyMenuRow,
     clientIp = 'background',
@@ -380,9 +491,42 @@ export class BackgroundAdviceRunner {
       this.adviceQuotaLimiter.recordAttempt(clientIp);
     }
 
+    this.runPublishedWeekEnrichment({
+      savedRow,
+      clientIp,
+      attempt,
+      forceRegenerate: false,
+      prefetchedSettings: settings,
+    });
+
+    return true;
+  }
+
+  private runPublishedWeekEnrichment(params: {
+    savedRow: WeeklyMenuRow;
+    clientIp: string;
+    attempt: number;
+    forceRegenerate: boolean;
+    prefetchedSettings?: PublicSettings;
+  }): void {
+    const { savedRow, clientIp, attempt, forceRegenerate } = params;
     const weekStart = savedRow.weekStart;
+
+    let settings: PublicSettings;
+    try {
+      settings = params.prefetchedSettings ?? this.db.getPublicSettings();
+    } catch {
+      this.publishedWeekStates.set(weekStart, {
+        status: 'failed',
+        error: '无法读取饮食档案设置',
+      });
+      return;
+    }
+
     const expectedProfileKey = buildDietaryProfileKey(settings);
     const runGen = this.generation;
+    const runSeq = this.nextPublishedRunSeq(weekStart);
+    this.publishedWeekStates.set(weekStart, { status: 'running', error: null });
     this.incrementActiveWeek(weekStart);
 
     void this.homeAdviceGenerator
@@ -400,6 +544,59 @@ export class BackgroundAdviceRunner {
           const currentSettings = this.db.getPublicSettings();
           const currentProfileKey = buildDietaryProfileKey(currentSettings);
           if (currentProfileKey !== expectedProfileKey) {
+            const latestRow = this.db.getAdminWeek(weekStart);
+            if (!latestRow) {
+              this.clearPublishedWeekState(weekStart);
+              return;
+            }
+            if (!weekNeedsAdviceEnrichment(latestRow.payload, currentSettings)) {
+              if (this.isLatestPublishedRun(weekStart, runSeq)) {
+                this.publishedWeekStates.set(weekStart, {
+                  status: 'done',
+                  error: null,
+                });
+              }
+              return;
+            }
+            if (attempt < MAX_PUBLISHED_HEAL_ATTEMPTS) {
+              if (this.adviceQuotaLimiter) {
+                const limit = this.adviceQuotaLimiter.check(clientIp);
+                if (!limit.allowed) {
+                  if (
+                    forceRegenerate &&
+                    this.isLatestPublishedRun(weekStart, runSeq)
+                  ) {
+                    this.publishedWeekStates.set(weekStart, {
+                      status: 'failed',
+                      error: '营养建议生成过于频繁，请稍后再试',
+                    });
+                  }
+                  return;
+                }
+                this.adviceQuotaLimiter.recordAttempt(clientIp);
+              }
+              this.runPublishedWeekEnrichment({
+                savedRow: latestRow,
+                clientIp,
+                attempt: attempt + 1,
+                forceRegenerate,
+                prefetchedSettings: currentSettings,
+              });
+              return;
+            }
+            if (this.isLatestPublishedRun(weekStart, runSeq)) {
+              if (this.isDietarySyncRunning?.()) {
+                this.publishedWeekStates.set(weekStart, {
+                  status: 'done',
+                  error: null,
+                });
+              } else {
+                this.publishedWeekStates.set(weekStart, {
+                  status: 'failed',
+                  error: '饮食档案刚发生变更，请再次点击「重算回家建议」',
+                });
+              }
+            }
             return;
           }
           const applied = this.db.updateWeekInPlace(
@@ -411,37 +608,110 @@ export class BackgroundAdviceRunner {
             },
           );
           if (applied) {
+            if (this.isLatestPublishedRun(weekStart, runSeq)) {
+              this.publishedWeekStates.set(weekStart, {
+                status: 'done',
+                error: null,
+              });
+            }
             this.onPublishedWeekEnriched?.(weekStart);
             return;
           }
 
-          // CAS conflict (admin made another quick edit mid-flight): allow 1 bounded retry
-          if (attempt < MAX_PUBLISHED_HEAL_ATTEMPTS) {
-            const latestRow = this.db.getAdminWeek(weekStart);
-            if (
-              latestRow &&
-              weekNeedsAdviceEnrichment(latestRow.payload, currentSettings)
-            ) {
-              this.enqueuePublishedWeekAutoHeal(
-                latestRow,
-                clientIp,
-                attempt + 1,
-              );
-            }
+          // CAS conflict (admin made another quick edit mid-flight): allow 1 bounded retry onto latest row
+          const latestRow = this.db.getAdminWeek(weekStart);
+          if (!latestRow) {
+            this.clearPublishedWeekState(weekStart);
+            return;
           }
-        } catch {
-          // Best-effort background auto-heal; never crash process on shutdown race
+          const stillNeedsEnrichment = weekNeedsAdviceEnrichment(
+            latestRow.payload,
+            currentSettings,
+          );
+          if (!forceRegenerate && !stillNeedsEnrichment) {
+            if (this.isLatestPublishedRun(weekStart, runSeq)) {
+              this.publishedWeekStates.set(weekStart, {
+                status: 'done',
+                error: null,
+              });
+            }
+            return;
+          }
+          if (
+            attempt < MAX_PUBLISHED_HEAL_ATTEMPTS &&
+            (forceRegenerate || stillNeedsEnrichment)
+          ) {
+            if (this.adviceQuotaLimiter) {
+              const limit = this.adviceQuotaLimiter.check(clientIp);
+              if (!limit.allowed) {
+                if (
+                  forceRegenerate &&
+                  this.isLatestPublishedRun(weekStart, runSeq)
+                ) {
+                  this.publishedWeekStates.set(weekStart, {
+                    status: 'failed',
+                    error: '营养建议生成过于频繁，请稍后再试',
+                  });
+                }
+                return;
+              }
+              this.adviceQuotaLimiter.recordAttempt(clientIp);
+            }
+            this.runPublishedWeekEnrichment({
+              savedRow: latestRow,
+              clientIp,
+              attempt: attempt + 1,
+              forceRegenerate,
+              prefetchedSettings: currentSettings,
+            });
+            return;
+          }
+          if (this.isLatestPublishedRun(weekStart, runSeq)) {
+            this.publishedWeekStates.set(weekStart, {
+              status: 'failed',
+              error: '周食谱在重算期间已被修改，请再次点击「重算回家建议」',
+            });
+          }
+        } catch (err) {
+          if (this.cancelled || runGen !== this.generation) {
+            return;
+          }
+          if (this.isLatestPublishedRun(weekStart, runSeq)) {
+            this.publishedWeekStates.set(weekStart, {
+              status: 'failed',
+              error:
+                err instanceof Error ? err.message : '写入 AI 回家营养建议失败',
+            });
+          }
         }
       })
-      .catch(() => {
-        // Best-effort background auto-heal; admin can always click "重算回家建议"
+      .catch((err) => {
+        if (this.cancelled || runGen !== this.generation) {
+          return;
+        }
+        try {
+          if (!this.db.getAdminWeek(weekStart)) {
+            this.clearPublishedWeekState(weekStart);
+            return;
+          }
+        } catch {
+          return;
+        }
+        if (this.isLatestPublishedRun(weekStart, runSeq)) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : '回家营养建议生成失败，可点击「重算回家建议」重试';
+          this.publishedWeekStates.set(weekStart, {
+            status: 'failed',
+            error: message,
+          });
+        }
       })
       .finally(() => {
         if (runGen === this.generation) {
           this.decrementActiveWeek(weekStart);
         }
       });
-
-    return true;
   }
 }

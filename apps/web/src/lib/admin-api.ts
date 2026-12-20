@@ -504,3 +504,22 @@ export async function generateAdminHomeAdvice(week: MenuWeek): Promise<{
     modelUsed: raw.modelUsed ?? 'ai',
   };
 }
+
+export async function regeneratePublishedWeekAdvice(
+  weekStart: string,
+): Promise<AdminWeekResponse> {
+  const res = await fetch(
+    `/api/admin/weeks/${encodeURIComponent(weekStart)}/advice/regenerate`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-Admin-Request': '1',
+      },
+    },
+  );
+  if (!res.ok) {
+    throw await parseError(res, '重算本周回家营养建议失败');
+  }
+  return AdminWeekResponseSchema.parse(await res.json());
+}
