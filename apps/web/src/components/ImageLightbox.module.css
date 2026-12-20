@@ -17,9 +17,8 @@
   gap: var(--space-2);
   padding: 8px 12px;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-muted);
-  box-shadow: 0 2px 0 var(--border);
 }
 
 .hint {
@@ -37,9 +36,8 @@
 .stage {
   height: min(66dvh, 560px);
   border: 1.5px solid var(--border);
-  border-radius: 16px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: inset 0 2px 6px var(--brick-shadow-ambient);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -51,9 +49,9 @@
 .image {
   max-width: 100%;
   max-height: 100%;
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   border: 1.5px solid var(--border);
-  box-shadow: 0 4px 0 var(--border), 0 10px 24px var(--brick-shadow-ambient);
+  box-shadow: 3px 3px 0 var(--neutral-offset-shadow);
   user-select: none;
   -webkit-user-select: none;
   transform-origin: center center;

@@ -27,11 +27,9 @@
 
 .loginCard {
   border: 1.5px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   background: var(--surface);
-  box-shadow:
-    0 3px 0 var(--border),
-    0 8px 20px var(--brick-shadow-ambient);
+  box-shadow: 3.5px 3.5px 0 var(--neutral-offset-shadow);
   padding: var(--space-6);
   display: grid;
   gap: var(--space-5);
@@ -77,7 +75,7 @@
   height: 34px;
   padding-inline: 12px;
   border: 1.5px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--foreground);
   font-size: var(--text-xs);
@@ -86,11 +84,10 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  box-shadow:
-    0 3px 0 var(--border),
-    0 4px 10px var(--brick-shadow-ambient);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   transition:
     transform var(--duration-instant) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
     background-color var(--duration-fast) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard);
 }
@@ -103,8 +100,8 @@
 }
 
 .homeLink:active {
-  transform: translateY(1px);
-  box-shadow: 0 2px 0 var(--border);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--neutral-offset-shadow);
 }
 
 .form {

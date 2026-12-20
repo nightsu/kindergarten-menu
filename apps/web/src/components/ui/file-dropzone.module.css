@@ -50,11 +50,11 @@
 .iconTile {
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 11px;
-  border: 1.5px solid var(--brick-yellow-edge);
+  border-radius: var(--radius-control);
+  border: 1.5px solid var(--brick-yellow);
   background: var(--brick-yellow);
   color: var(--brick-yellow-ink);
-  box-shadow: 0 2.5px 0 var(--brick-yellow-edge);
+  box-shadow: 2px 2px 0 color-mix(in oklab, var(--brick-yellow) var(--brick-shadow-mix), var(--background));
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -101,10 +101,10 @@
   display: grid;
   gap: 0.4rem;
   padding: 0.65rem 0.8rem;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   border: 1.5px solid var(--border);
   background: var(--surface);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
 }
 
 .itemTop {
@@ -126,11 +126,10 @@
 .thumb {
   width: 2.5rem;
   height: 2.5rem;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   border: 1.5px solid var(--border-strong);
   background: var(--surface-subplate);
   color: var(--text-muted);
-  box-shadow: 0 2px 0 var(--border);
   overflow: hidden;
   display: grid;
   place-items: center;
@@ -199,7 +198,7 @@
 .progressTrack {
   width: 100%;
   height: 0.4rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-chip);
   background: var(--surface-muted);
   overflow: hidden;
 }
@@ -207,7 +206,7 @@
 .progressFill {
   width: 100%;
   height: 100%;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-chip);
   background: var(--brick-orange);
   transform-origin: left center;
   transition: transform var(--duration-fast) var(--ease-out);

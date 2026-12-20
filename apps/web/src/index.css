@@ -99,10 +99,12 @@
   --space-12: 2.5rem;
   --space-16: 3rem;
 
-  /* Radii */
-  --radius-control: 12px;
-  --radius-panel: 18px;
-  --radius-surface: 20px;
+  /* Radii (Crisp LEGO Brick System — flat silhouette, tight chamfers) */
+  --radius-chip: 2.5px;
+  --radius-control: 3.5px;
+  --radius-panel: 4px;
+  --radius-surface: 5px;
+  --radius-stud: 1.5px;
   --radius-pill: 9999px;
 
   /* Control Heights */
@@ -110,11 +112,14 @@
   --control-height-md: 2.5rem;
   --control-height-lg: 2.75rem;
 
-  /* Elevation & LEGO Ambient Shadows */
-  --brick-shadow-ambient: rgba(92, 76, 52, 0.08);
-  --shadow-resting: 0 1px 2px rgba(64, 52, 34, 0.06);
-  --shadow-raised: 0 6px 18px rgba(64, 52, 34, 0.09), 0 1px 3px rgba(64, 52, 34, 0.05);
-  --shadow-floating: 0 18px 44px rgba(42, 34, 22, 0.16), 0 4px 12px rgba(42, 34, 22, 0.08);
+  /* Crisp Offset Color-Tinted Shadows (D1: diagonal angle + light brick tint, no 3D bevels) */
+  --brick-shadow-mix: 30%;
+  --brick-border-mix: 32%;
+  --neutral-offset-shadow: color-mix(in oklab, var(--border-strong) 52%, var(--background));
+  --brick-shadow-ambient: rgba(92, 76, 52, 0.06);
+  --shadow-resting: 2px 2px 0 var(--neutral-offset-shadow);
+  --shadow-raised: 3.5px 3.5px 0 var(--neutral-offset-shadow), 0 8px 20px rgba(64, 52, 34, 0.08);
+  --shadow-floating: 4px 4px 0 var(--neutral-offset-shadow), 0 18px 44px rgba(42, 34, 22, 0.16);
 
   /* Tactile LEGO Motion Tokens (compositor-friendly, < 300ms) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -157,6 +162,9 @@ select {
   --text-secondary: #9aa4b5;
   --text-muted: #7b8598;
 
+  --brick-shadow-mix: 40%;
+  --brick-border-mix: 42%;
+  --neutral-offset-shadow: color-mix(in oklab, #050811 58%, var(--background));
   --brick-shadow-ambient: rgba(0, 0, 0, 0.34);
 
   --brick-orange: #f48d36;
@@ -210,9 +218,9 @@ select {
   --danger: var(--tone-rose);
   --info: var(--tone-sky);
 
-  --shadow-resting: 0 1px 2px rgba(0, 0, 0, 0.22);
-  --shadow-raised: 0 8px 22px rgba(0, 0, 0, 0.28);
-  --shadow-floating: 0 22px 54px rgba(0, 0, 0, 0.44);
+  --shadow-resting: 2px 2px 0 var(--neutral-offset-shadow);
+  --shadow-raised: 3.5px 3.5px 0 var(--neutral-offset-shadow), 0 10px 24px rgba(0, 0, 0, 0.32);
+  --shadow-floating: 4px 4px 0 var(--neutral-offset-shadow), 0 22px 54px rgba(0, 0, 0, 0.46);
 }
 
 *,

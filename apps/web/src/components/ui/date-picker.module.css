@@ -30,7 +30,7 @@
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
   color: var(--foreground);
-  box-shadow: 0 2.5px 0 var(--border-strong);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   font-family: var(--font-body);
   font-size: var(--text-sm);
   font-weight: 700;
@@ -50,7 +50,8 @@
 }
 
 .trigger:active {
-  transform: translateY(1.5px);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--neutral-offset-shadow);
 }
 
 .calendar {
@@ -58,12 +59,10 @@
   width: min(100%, 20rem);
   max-width: calc(100vw - 32px);
   padding: 0.8rem;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
-  box-shadow:
-    0 4px 0 var(--border-strong),
-    var(--shadow-raised);
+  box-shadow: var(--shadow-raised);
   display: grid;
   gap: 0.6rem;
   animation: lego-dialog-in var(--duration-standard) var(--ease-out);
@@ -87,7 +86,7 @@
   position: relative;
   width: 1.9rem;
   height: 1.9rem;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   border: 1.5px solid var(--border);
   background: var(--surface-subplate);
   color: var(--foreground);
@@ -131,7 +130,7 @@
 .dayCell {
   position: relative;
   height: 2.1rem;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   border: 1.5px solid transparent;
   background: transparent;
   color: var(--foreground);
@@ -163,8 +162,8 @@
 .daySelected {
   background: var(--brick-orange);
   color: var(--brick-orange-ink);
-  border-color: var(--brick-orange-edge);
-  box-shadow: 0 2px 0 var(--brick-orange-edge);
+  border-color: var(--brick-orange);
+  box-shadow: 1.5px 1.5px 0 color-mix(in oklab, var(--brick-orange) var(--brick-shadow-mix), var(--background));
 }
 
 @media (hover: hover) and (pointer: fine) {

@@ -1,8 +1,12 @@
 .btn {
   --btn-bg: var(--brick-orange);
   --btn-fg: var(--brick-orange-ink);
-  --btn-border: var(--brick-orange-edge);
-  --btn-edge: var(--brick-orange-edge);
+  --btn-border: var(--brick-orange);
+  --btn-shadow: color-mix(
+    in oklab,
+    var(--brick-orange) var(--brick-shadow-mix),
+    var(--background)
+  );
 
   position: relative;
   display: inline-flex;
@@ -21,9 +25,10 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 3px 0 var(--btn-edge);
+  box-shadow: 2.5px 2.5px 0 var(--btn-shadow);
   transition:
     transform var(--duration-instant) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     opacity var(--duration-fast) var(--ease-out);
@@ -32,9 +37,9 @@
 .sm {
   height: var(--control-height-sm);
   padding: 0 0.7rem;
-  border-radius: 10px;
+  border-radius: var(--radius-chip);
   font-size: var(--text-xs);
-  box-shadow: 0 2.5px 0 var(--btn-edge);
+  box-shadow: 2px 2px 0 var(--btn-shadow);
 }
 
 .lg {
@@ -71,38 +76,50 @@
 .primary {
   --btn-bg: var(--brick-orange);
   --btn-fg: var(--brick-orange-ink);
-  --btn-border: var(--brick-orange-edge);
-  --btn-edge: var(--brick-orange-edge);
+  --btn-border: var(--brick-orange);
+  --btn-shadow: color-mix(
+    in oklab,
+    var(--brick-orange) var(--brick-shadow-mix),
+    var(--background)
+  );
 }
 
 .secondary {
   --btn-bg: var(--surface);
   --btn-fg: var(--foreground);
   --btn-border: var(--border-strong);
-  --btn-edge: var(--border-strong);
-  box-shadow: 0 2.5px 0 var(--btn-edge);
+  --btn-shadow: var(--neutral-offset-shadow);
+  box-shadow: 2px 2px 0 var(--btn-shadow);
 }
 
 .ghost {
   --btn-bg: transparent;
   --btn-fg: var(--foreground);
   --btn-border: transparent;
-  --btn-edge: transparent;
+  --btn-shadow: transparent;
   box-shadow: none;
 }
 
 .danger {
   --btn-bg: var(--brick-red);
   --btn-fg: var(--brick-red-ink);
-  --btn-border: var(--brick-red-edge);
-  --btn-edge: var(--brick-red-edge);
+  --btn-border: var(--brick-red);
+  --btn-shadow: color-mix(
+    in oklab,
+    var(--brick-red) var(--brick-shadow-mix),
+    var(--background)
+  );
 }
 
 .success {
   --btn-bg: var(--brick-green);
   --btn-fg: var(--brick-green-ink);
-  --btn-border: var(--brick-green-edge);
-  --btn-edge: var(--brick-green-edge);
+  --btn-border: var(--brick-green);
+  --btn-shadow: color-mix(
+    in oklab,
+    var(--brick-green) var(--brick-shadow-mix),
+    var(--background)
+  );
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -129,17 +146,19 @@
 }
 
 .btn:active:not(:disabled) {
-  transform: translateY(2px);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--btn-shadow);
 }
 
 .ghost:active:not(:disabled) {
   transform: scale(0.97);
+  box-shadow: none;
 }
 
 .btn:disabled {
   opacity: 0.48;
   cursor: not-allowed;
-  box-shadow: 0 1px 0 var(--btn-edge);
+  box-shadow: 1px 1px 0 var(--btn-shadow);
 }
 
 .ghost:disabled {

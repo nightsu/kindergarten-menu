@@ -42,7 +42,6 @@
   font-family: var(--font-body);
   font-size: var(--text-field);
   line-height: 1.4;
-  box-shadow: inset 0 2px 3px rgba(64, 52, 34, 0.05);
   transition:
     border-color var(--duration-fast) var(--ease-out),
     box-shadow var(--duration-fast) var(--ease-out);
@@ -54,9 +53,7 @@
 
 .input:focus {
   border-color: var(--accent);
-  box-shadow:
-    inset 0 2px 3px rgba(64, 52, 34, 0.04),
-    0 0 0 3px var(--accent-subtle);
+  box-shadow: 0 0 0 3px var(--accent-subtle);
 }
 
 .inputError {
@@ -73,7 +70,7 @@
   width: 2rem;
   height: 2rem;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--text-secondary);
   display: grid;
@@ -110,7 +107,7 @@
   border-radius: var(--radius-control);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: 0 2.5px 0 var(--border-strong);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   overflow: hidden;
 }
 

@@ -19,7 +19,7 @@
   border-radius: var(--radius-control);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
-  box-shadow: 0 2.5px 0 var(--border-strong);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
 }
 
 .icon {
@@ -31,7 +31,7 @@
   height: 1.9rem;
   padding: 0 0.35rem;
   border: none;
-  border-radius: 7px;
+  border-radius: var(--radius-chip);
   background: var(--surface-subplate);
   color: var(--foreground);
   font-family: var(--font-body);

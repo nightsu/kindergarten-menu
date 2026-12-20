@@ -6,11 +6,11 @@
   align-items: flex-start;
   gap: var(--space-3);
   padding: 0.75rem 0.95rem;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   border: 1.5px solid color-mix(in oklab, var(--alert-tone) 34%, var(--border));
   background: color-mix(in oklab, var(--alert-tone) 9%, var(--surface));
   color: var(--foreground);
-  box-shadow: 0 2.5px 0 color-mix(in oklab, var(--alert-tone) 26%, var(--border));
+  box-shadow: 2.5px 2.5px 0 color-mix(in oklab, var(--alert-tone) var(--brick-shadow-mix), var(--background));
 }
 
 .toneInfo {
@@ -32,7 +32,7 @@
 .iconWrap {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   background: color-mix(in oklab, var(--alert-tone) 16%, var(--surface));
   color: var(--alert-tone);
   display: grid;
@@ -69,7 +69,7 @@
   width: 1.75rem;
   height: 1.75rem;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   background: transparent;
   color: var(--text-secondary);
   display: grid;

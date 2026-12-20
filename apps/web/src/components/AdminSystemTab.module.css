@@ -37,7 +37,7 @@
 .plateIconChip {
   width: 1.65rem;
   height: 1.65rem;
-  border-radius: 8px;
+  border-radius: var(--radius-chip);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -46,13 +46,11 @@
 .plateIconGreen {
   background: var(--brick-green);
   color: var(--brick-green-ink);
-  box-shadow: 0 2px 0 var(--brick-green-edge);
 }
 
 .plateIconAmber {
   background: var(--brick-yellow);
   color: var(--brick-yellow-ink);
-  box-shadow: 0 2px 0 var(--brick-yellow-edge);
 }
 
 .plateTitle {
@@ -91,9 +89,9 @@
 
 .scheduleCard {
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   padding: var(--space-4);
   display: grid;
   gap: var(--space-3);
@@ -109,9 +107,9 @@
 
 .group {
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   overflow: hidden;
 }
 
@@ -190,9 +188,9 @@
   gap: var(--space-2);
   padding: var(--space-3);
   border: 1.5px solid var(--border);
-  border-radius: 13px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
 }
 
 .shareUrl {
@@ -211,9 +209,9 @@
 
 .channelCard {
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   padding: var(--space-3) var(--space-4);
   display: grid;
   gap: var(--space-1);
@@ -243,8 +241,8 @@
   margin: 0;
   padding: 0;
   border: 1.5px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 2px 0 var(--border);
+  border-radius: var(--radius-panel);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   overflow: hidden;
 }
 

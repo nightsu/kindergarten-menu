@@ -10,11 +10,11 @@
   width: 1.35rem;
   height: 1.35rem;
   padding: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-chip);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
   color: var(--control-glyph);
-  box-shadow: 0 2px 0 var(--border-strong);
+  box-shadow: 1.5px 1.5px 0 var(--neutral-offset-shadow);
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
@@ -38,8 +38,8 @@
 
 .root[data-state="checked"] {
   background: var(--control-on);
-  border-color: var(--control-on-edge);
-  box-shadow: 0 2px 0 var(--control-on-edge);
+  border-color: var(--control-on);
+  box-shadow: 1.5px 1.5px 0 color-mix(in oklab, var(--control-on) var(--brick-shadow-mix), var(--background));
 }
 
 .root:active {

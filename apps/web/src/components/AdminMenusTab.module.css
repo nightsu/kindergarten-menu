@@ -139,14 +139,14 @@
   gap: var(--space-2);
   padding: 6px 12px;
   border: 1.5px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--foreground);
   font-size: var(--text-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   transition:
     transform var(--duration-instant) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
@@ -154,10 +154,10 @@
 }
 
 .weekPillActive {
-  border-color: var(--brick-red-edge);
+  border-color: var(--brick-red);
   background: var(--brick-red);
   color: var(--brick-red-ink);
-  box-shadow: 0 2px 0 var(--brick-red-edge);
+  box-shadow: 2.5px 2.5px 0 color-mix(in oklab, var(--brick-red) var(--brick-shadow-mix), var(--background));
 }
 
 .publishedToolbar {
@@ -168,9 +168,9 @@
   gap: var(--space-3);
   padding: var(--space-3);
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
 }
 
 .publishedMeta {

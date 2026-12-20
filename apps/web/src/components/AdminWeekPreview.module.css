@@ -7,9 +7,9 @@
 
 .adviceBox {
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   padding: var(--space-3) var(--space-4);
   display: grid;
   gap: var(--space-1);
@@ -60,7 +60,7 @@
 .adviceEmpty {
   padding: var(--space-2) var(--space-3);
   border: 1.5px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--surface-subplate);
   font-size: var(--text-xs);
   color: var(--text-muted);
@@ -69,7 +69,7 @@
 .adviceFailed {
   padding: var(--space-2) var(--space-3);
   border: 1.5px solid color-mix(in oklab, var(--warning) 42%, var(--border));
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: color-mix(in oklab, var(--warning) 10%, var(--surface));
   font-size: var(--text-xs);
   color: var(--warning);
@@ -83,9 +83,9 @@
 
 .mealCard {
   border: 1.5px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   overflow: visible;
 }
 
@@ -96,7 +96,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--surface-subplate);
   border-bottom: 1px solid var(--border-subtle);
-  border-radius: calc(14px - 1.5px) calc(14px - 1.5px) 0 0;
+  border-radius: calc(var(--radius-panel) - 1.5px) calc(var(--radius-panel) - 1.5px) 0 0;
 }
 
 .mealRowUnserved {
@@ -153,7 +153,7 @@
   --cat-tone: var(--text-secondary);
   width: 1.375rem;
   height: 1.375rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-chip);
   background: color-mix(in oklab, var(--cat-tone) 13%, var(--surface));
   color: var(--cat-tone);
   display: inline-grid;

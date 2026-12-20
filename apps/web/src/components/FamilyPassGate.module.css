@@ -12,9 +12,10 @@
 
 .card {
   margin-block: auto;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: var(--radius-surface);
   background: var(--surface);
+  box-shadow: 3.5px 3.5px 0 var(--neutral-offset-shadow);
   padding: var(--space-6);
   display: grid;
   gap: var(--space-5);

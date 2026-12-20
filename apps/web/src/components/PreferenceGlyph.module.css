@@ -10,7 +10,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: none;
   background: transparent;
   padding: 0;
@@ -19,7 +19,6 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  filter: drop-shadow(0 2px 4px var(--brick-shadow-ambient));
   transition: transform var(--duration-instant) var(--ease-out);
 }
 
@@ -79,7 +78,7 @@
   min-width: 140px;
   max-width: min(240px, calc(100vw - 16px));
   padding: 7px 11px;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   border: 1.5px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--foreground);
@@ -87,9 +86,7 @@
   line-height: 1.45;
   font-weight: 600;
   white-space: normal;
-  box-shadow:
-    0 3px 0 var(--border-strong),
-    var(--shadow-raised);
+  box-shadow: var(--shadow-raised);
   pointer-events: auto;
   animation: lego-dialog-in var(--duration-fast) var(--ease-out);
 }

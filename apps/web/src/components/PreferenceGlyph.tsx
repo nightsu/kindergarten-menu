@@ -22,34 +22,29 @@ type FaceVerdict = Exclude<DietaryVerdict, 'neutral' | 'allergy'>;
 
 interface LegoMinifigFaceSpec {
   base: string;
-  edge: string;
-  studHighlight: string;
+  shadow: string;
   ink: string;
 }
 
 const LEGO_FACE_PALETTE: Record<FaceVerdict, LegoMinifigFaceSpec> = {
   liked: {
     base: '#F23D6B',
-    edge: '#B01642',
-    studHighlight: '#FF9EB5',
+    shadow: 'rgba(242, 61, 107, 0.28)',
     ink: '#FFFFFF',
   },
   maybe_liked: {
     base: '#2E9E5B',
-    edge: '#1E7340',
-    studHighlight: '#8CE6B0',
+    shadow: 'rgba(46, 158, 91, 0.28)',
     ink: '#FFFFFF',
   },
   maybe_disliked: {
     base: '#F4B400',
-    edge: '#BA8200',
-    studHighlight: '#FFE58F',
+    shadow: 'rgba(244, 180, 0, 0.34)',
     ink: '#382600',
   },
   disliked: {
     base: '#56667F',
-    edge: '#374357',
-    studHighlight: '#9AA9C2',
+    shadow: 'rgba(86, 102, 127, 0.28)',
     ink: '#FFFFFF',
   },
 };
@@ -73,31 +68,14 @@ function LegoPreferenceStudSvg({
       data-lego-face={verdict}
       className={styles.studSvg}
     >
-      {/* Top LEGO Head Stud */}
-      <rect x="9.5" y="1.5" width="9" height="4" rx="1.8" fill={palette.edge} />
-      <rect x="9.5" y="1" width="9" height="3.2" rx="1.6" fill={palette.base} />
-      <rect
-        x="11"
-        y="1.7"
-        width="6"
-        height="1"
-        rx="0.5"
-        fill={palette.studHighlight}
-        opacity="0.8"
-      />
+      {/* Diagonal Soft Tint Offset Shadow */}
+      <rect x="5" y="6.5" width="21" height="19" rx="3.5" fill={palette.shadow} />
 
-      {/* 3D LEGO Minifig Head Block (extruded bottom lip + main face + top specular highlight) */}
-      <rect x="3" y="6.5" width="22" height="19.5" rx="6.5" fill={palette.edge} />
-      <rect x="3" y="4.5" width="22" height="19" rx="6.5" fill={palette.base} />
-      <rect
-        x="6.5"
-        y="6.2"
-        width="15"
-        height="1.6"
-        rx="0.8"
-        fill="#FFFFFF"
-        opacity={verdict === 'maybe_disliked' ? '0.45' : '0.34'}
-      />
+      {/* Flat Silhouette Top LEGO Head Stud (D1: zero glossy specular highlight) */}
+      <rect x="9.5" y="1.5" width="8" height="3.5" rx="1.2" fill={palette.base} />
+
+      {/* Crisp LEGO Minifig Head Brick */}
+      <rect x="3" y="4.5" width="21" height="19" rx="3.5" fill={palette.base} />
 
       {verdict === 'liked' ? (
         <>

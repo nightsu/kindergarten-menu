@@ -22,9 +22,7 @@
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
   color: var(--foreground);
-  box-shadow:
-    0 5px 0 var(--border-strong),
-    var(--shadow-floating);
+  box-shadow: var(--shadow-floating);
   overflow: hidden;
   animation: lego-dialog-in var(--duration-standard) var(--ease-out);
 }
@@ -36,7 +34,7 @@
   gap: var(--space-3);
   padding: var(--space-4) var(--space-4) var(--space-3);
   background: var(--surface-subplate);
-  border-bottom: 1.5px solid var(--border);
+  border-bottom: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
 
@@ -67,16 +65,17 @@
   flex-shrink: 0;
   width: 2rem;
   height: 2rem;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
   color: var(--foreground);
-  box-shadow: 0 2px 0 var(--border-strong);
+  box-shadow: 2px 2px 0 var(--neutral-offset-shadow);
   display: grid;
   place-items: center;
   cursor: pointer;
   transition:
     transform var(--duration-instant) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out);
 }
 
@@ -98,7 +97,8 @@
 }
 
 .closeBtn:active {
-  transform: translateY(1.5px);
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--neutral-offset-shadow);
 }
 
 .body {

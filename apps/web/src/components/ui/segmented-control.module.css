@@ -4,7 +4,7 @@
   align-items: center;
   gap: 0.25rem;
   padding: 0.25rem;
-  border-radius: 13px;
+  border-radius: var(--radius-panel);
   border: 1.5px solid var(--border);
   background: var(--surface-muted);
   overflow-x: auto;
@@ -23,7 +23,7 @@
   justify-content: center;
   min-height: 2rem;
   padding: 0.3rem 0.7rem;
-  border-radius: 9px;
+  border-radius: var(--radius-chip);
   border: 1.5px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -57,7 +57,7 @@
   background: var(--surface);
   color: var(--foreground);
   border-color: var(--border-strong);
-  box-shadow: 0 2px 0 var(--border-strong);
+  box-shadow: 1.5px 1.5px 0 var(--neutral-offset-shadow);
 }
 
 .option:active {

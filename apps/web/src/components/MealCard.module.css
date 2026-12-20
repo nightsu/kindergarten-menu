@@ -1,6 +1,6 @@
 .unservedTile {
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--surface-muted);
   min-width: 0;
 }
@@ -26,7 +26,7 @@
 .iconChipMuted {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-chip);
   background: var(--surface);
   color: var(--text-muted);
   display: grid;
@@ -50,8 +50,8 @@
 .iconChip {
   width: 1.5rem;
   height: 1.5rem;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-chip);
+  background: rgba(255, 255, 255, 0.2);
   color: inherit;
   display: grid;
   place-items: center;
@@ -69,19 +69,19 @@
 .periodHint {
   font-size: 0.7rem;
   font-weight: 700;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.22);
+  padding: 2px 6px;
+  border-radius: var(--radius-chip);
+  background: rgba(255, 255, 255, 0.2);
   color: inherit;
   white-space: nowrap;
 }
 
 .activePill {
   font-size: 0.7rem;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.92);
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-chip);
+  background: rgba(255, 255, 255, 0.95);
   color: #1b1a18;
   white-space: nowrap;
 }
@@ -134,7 +134,7 @@
   --cat-tone: var(--text-secondary);
   width: 1.375rem;
   height: 1.375rem;
-  border-radius: 0.45rem;
+  border-radius: var(--radius-chip);
   background: color-mix(in oklab, var(--cat-tone) 14%, var(--surface));
   color: var(--cat-tone);
   display: inline-grid;
@@ -237,7 +237,7 @@
   max-width: 100%;
   min-width: 0;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--meta-border);
   background: color-mix(in oklab, var(--meta-tone) var(--meta-tint), var(--surface));
   color: color-mix(in oklab, var(--meta-tone) var(--meta-ink), var(--foreground));
@@ -267,7 +267,7 @@
   --meta-tone: var(--warning);
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 
 .metaTagIcon {
