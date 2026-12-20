@@ -1,12 +1,13 @@
 @import "./components/arc/foundation.css";
 
-/* Global LEGO Cream Baseplate tokens (shared by / and /admin) */
+/* Global LEGO Warm Cream design tokens (shared by / and /admin) */
 :root {
   --font-display: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
   --font-body: ui-sans-serif, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", sans-serif;
   --background: #f3efe6;
   --surface: #ffffff;
   --surface-raised: #ffffff;
+  --surface-subplate: #faf8f3;
   --surface-muted: #eae4d8;
   --border: #e5dfd3;
   --border-subtle: #ede8dd;
@@ -14,9 +15,7 @@
   --foreground: #1b1a18;
   --text-secondary: #665f54;
 
-  /* LEGO Baseplate & Brick primitives */
-  --baseplate-stud-hi: rgba(255, 255, 255, 0.65);
-  --baseplate-stud-dot: rgba(140, 122, 92, 0.11);
+  /* LEGO Brick primitives */
   --brick-shadow-ambient: rgba(92, 76, 52, 0.08);
   --menu-dish-size: 0.875rem; /* 14px */
 
@@ -47,6 +46,7 @@
   --background: #181a1f;
   --surface: #22262e;
   --surface-raised: #272c36;
+  --surface-subplate: #262b35;
   --surface-muted: #2b303a;
   --border: #323743;
   --border-subtle: #2b303b;
@@ -54,8 +54,6 @@
   --foreground: #f3f5f8;
   --text-secondary: #9aa4b5;
 
-  --baseplate-stud-hi: rgba(0, 0, 0, 0.25);
-  --baseplate-stud-dot: rgba(255, 255, 255, 0.055);
   --brick-shadow-ambient: rgba(0, 0, 0, 0.34);
 
   --brick-yellow: #e6ac00;
@@ -100,14 +98,12 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background-color: var(--background);
-  background-image: radial-gradient(
-    circle at 12px 12px,
-    var(--baseplate-stud-hi) 0 3px,
-    var(--baseplate-stud-dot) 3.5px 5.5px,
-    transparent 6px
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--background) 85%, var(--surface)) 0%,
+    var(--background) 38%,
+    var(--background) 100%
   );
-  background-size: 24px 24px;
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
 }

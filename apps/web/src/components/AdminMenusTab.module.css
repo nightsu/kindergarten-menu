@@ -124,24 +124,27 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface-muted);
+  padding: 6px 12px;
+  border: 1.5px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
   color: var(--foreground);
   font-size: var(--text-sm);
-  font-weight: 500;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  box-shadow: 0 2px 0 var(--border);
   transition:
+    transform var(--duration-instant) var(--ease-standard),
     border-color var(--duration-fast) var(--ease-standard),
     background-color var(--duration-fast) var(--ease-standard);
 }
 
 .weekPillActive {
-  border-color: var(--accent);
-  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
-  color: var(--foreground);
+  border-color: var(--brick-red-edge);
+  background: var(--brick-red);
+  color: var(--brick-red-ink);
+  box-shadow: 0 2px 0 var(--brick-red-edge);
 }
 
 .publishedToolbar {
@@ -151,9 +154,10 @@
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subplate);
+  box-shadow: 0 2px 0 var(--border);
 }
 
 .publishedMeta {

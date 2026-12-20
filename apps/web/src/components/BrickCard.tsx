@@ -59,6 +59,7 @@ export function BrickCard({
   onSubmit,
 }: BrickCardProps) {
   const showStuds = studs > 0 && tone !== 'neutral' && variant !== 'plate';
+  const isPlateHeader = variant === 'plate' && Boolean(header);
   const rootClassName = [
     styles.card,
     TONE_CLASS[tone],
@@ -82,7 +83,11 @@ export function BrickCard({
 
       {header ? (
         <header
-          className={[styles.head, headerClassName ?? '']
+          data-brick-plate-header={isPlateHeader ? 'true' : undefined}
+          className={[
+            isPlateHeader ? styles.headPlate : styles.head,
+            headerClassName ?? '',
+          ]
             .filter(Boolean)
             .join(' ')}
         >

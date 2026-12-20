@@ -27,19 +27,47 @@
   opacity: 0.9;
 }
 
+.plateHeadRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plateIconChip {
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.plateIconGreen {
+  background: var(--brick-green);
+  color: var(--brick-green-ink);
+  box-shadow: 0 2px 0 var(--brick-green-edge);
+}
+
+.plateIconAmber {
+  background: var(--brick-yellow);
+  color: var(--brick-yellow-ink);
+  box-shadow: 0 2px 0 var(--brick-yellow-edge);
+}
+
+.plateTitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--foreground);
+}
+
 .cardBody {
   padding: var(--space-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  color: var(--foreground);
 }
 
 .sectionDesc {
@@ -62,9 +90,10 @@
 }
 
 .scheduleCard {
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-surface) - var(--space-2));
-  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subplate);
+  box-shadow: 0 2px 0 var(--border);
   padding: var(--space-4);
   display: grid;
   gap: var(--space-3);
@@ -79,9 +108,11 @@
 }
 
 .group {
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-surface) - var(--space-2));
-  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subplate);
+  box-shadow: 0 2px 0 var(--border);
+  overflow: hidden;
 }
 
 .rowStack {
@@ -129,7 +160,7 @@
 .rowTitle {
   margin: 0;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--foreground);
 }
 
@@ -158,9 +189,10 @@
   justify-content: space-between;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-subplate);
+  box-shadow: 0 2px 0 var(--border);
 }
 
 .shareUrl {
@@ -178,9 +210,10 @@
 }
 
 .channelCard {
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-surface) - var(--space-2));
-  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-subplate);
+  box-shadow: 0 2px 0 var(--border);
   padding: var(--space-3) var(--space-4);
   display: grid;
   gap: var(--space-1);
@@ -195,7 +228,7 @@
 
 .channelName {
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--foreground);
 }
 
@@ -209,8 +242,9 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius-surface) - var(--space-2));
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 2px 0 var(--border);
   overflow: hidden;
 }
 
@@ -221,7 +255,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  background: var(--surface-muted);
+  background: var(--surface-subplate);
 }
 
 .logItem + .logItem {

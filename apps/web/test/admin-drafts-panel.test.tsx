@@ -300,6 +300,7 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
 
     expect(html).toContain('data-brick-tone="blue"');
     expect(html).toContain('data-brick-tone="indigo"');
+    expect(html).toContain('data-brick-plate-header="true"');
     expect(html).toContain('前一晚明日食谱预告');
     expect(html).toContain('当日在园食谱与放学备餐建议');
     expect(html).toContain('当日食谱与备餐建议');

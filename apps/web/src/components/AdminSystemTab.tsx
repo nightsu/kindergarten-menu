@@ -1,4 +1,4 @@
-import { BellRing, Send } from 'lucide-react';
+import { BellRing, Link2, Send } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ActionButton } from '@/components/arc/action-button/action-button';
 import { Alert } from '@/components/arc/alert/alert';
@@ -359,15 +359,23 @@ export function AdminSystemTab({
         variant="plate"
         aria-labelledby="push-status-heading"
         bodyClassName={styles.cardBody}
+        header={
+          <div className={styles.plateHeadRow}>
+            <span
+              className={[styles.plateIconChip, styles.plateIconGreen].join(' ')}
+              aria-hidden="true"
+            >
+              <BellRing size={15} strokeWidth={2} />
+            </span>
+            <h2 id="push-status-heading" className={styles.plateTitle}>
+              通道就绪状态与最近推送记录
+            </h2>
+          </div>
+        }
       >
-        <div>
-          <h2 id="push-status-heading" className={styles.sectionTitle}>
-            通道就绪状态与最近推送记录
-          </h2>
-          <p className={styles.sectionDesc}>
-            通道凭据从服务器 .env 读取并脱敏展示，保留最近 10 条投递记录
-          </p>
-        </div>
+        <p className={styles.sectionDesc}>
+          通道凭据从服务器 .env 读取并脱敏展示，保留最近 10 条投递记录
+        </p>
 
         <div className={styles.channelGrid}>
           <div className={styles.channelCard}>
@@ -526,15 +534,23 @@ export function AdminSystemTab({
           variant="plate"
           aria-labelledby="family-share-heading"
           bodyClassName={styles.cardBody}
+          header={
+            <div className={styles.plateHeadRow}>
+              <span
+                className={[styles.plateIconChip, styles.plateIconAmber].join(' ')}
+                aria-hidden="true"
+              >
+                <Link2 size={15} strokeWidth={2} />
+              </span>
+              <h2 id="family-share-heading" className={styles.plateTitle}>
+                家庭免密分享链接
+              </h2>
+            </div>
+          }
         >
-          <div>
-            <h2 id="family-share-heading" className={styles.sectionTitle}>
-              家庭免密分享链接
-            </h2>
-            <p className={styles.sectionDesc}>
-              家人点开一次即可写入 365 天免密通行证并自动隐藏口令参数
-            </p>
-          </div>
+          <p className={styles.sectionDesc}>
+            家人点开一次即可写入 365 天免密通行证并自动隐藏口令参数
+          </p>
           <div className={styles.shareBox}>
             <code className={styles.shareUrl}>{familyShareUrl}</code>
             <CopyButton value={familyShareUrl} label="复制家庭免密分享链接" />
