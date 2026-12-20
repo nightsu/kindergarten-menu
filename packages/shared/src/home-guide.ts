@@ -194,6 +194,7 @@ export function resolveDayHomeGuide(
         }
         if (
           (slot === 'lunch' || slot === 'dinner') &&
+          (match.verdict === 'disliked' || match.verdict === 'maybe_disliked') &&
           match.dislike.matchedInName
         ) {
           for (const kw of match.dislike.matchedKeywords) {

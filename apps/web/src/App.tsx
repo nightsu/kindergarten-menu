@@ -26,6 +26,7 @@ import {
   type MenuDay,
   type PublicBootstrapResponse,
   type PublicWeekResponse,
+  type WeekSummary,
 } from '@kabu-menu/shared';
 import styles from './App.module.css';
 import { BentoMealGrid } from './components/BentoMealGrid.js';
@@ -50,6 +51,50 @@ const LazyAdminPage = lazy(() => import('./pages/AdminPage.js'));
 
 function isAdminRoute(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+/**
+ * Reconciles in-memory `weeksCache` against refreshed `availableWeeks` summaries:
+ * - Evicts deleted weeks not in `availableWeeks`.
+ * - Replaces any week matching `initialWeek`.
+ * - Evicts stale cached weeks whose `updatedAt` differs from `summary.updatedAt`
+ *   and returns their `weekStart` keys so active/today weeks can be re-fetched.
+ */
+export function reconcileWeeksCacheWithBootstrap(
+  prevCache: Record<string, PublicWeekResponse>,
+  availableWeeks: readonly WeekSummary[],
+  initialWeek: PublicWeekResponse | null,
+): {
+  nextCache: Record<string, PublicWeekResponse>;
+  staleWeekStarts: string[];
+} {
+  const summaryByStart = new Map(
+    availableWeeks.map((summary) => [summary.weekStart, summary]),
+  );
+  const nextCache: Record<string, PublicWeekResponse> = {};
+  const staleWeekStarts: string[] = [];
+
+  for (const [weekStart, cached] of Object.entries(prevCache)) {
+    const summary = summaryByStart.get(weekStart);
+    if (!summary) {
+      continue;
+    }
+    if (initialWeek && initialWeek.week.weekStart === weekStart) {
+      nextCache[weekStart] = initialWeek;
+      continue;
+    }
+    if (summary.updatedAt && cached.updatedAt !== summary.updatedAt) {
+      staleWeekStarts.push(weekStart);
+      continue;
+    }
+    nextCache[weekStart] = cached;
+  }
+
+  if (initialWeek) {
+    nextCache[initialWeek.week.weekStart] = initialWeek;
+  }
+
+  return { nextCache, staleWeekStarts };
 }
 
 function PublicMenuView() {
@@ -80,6 +125,11 @@ function PublicMenuView() {
   const [todayWeekPreloadFailed, setTodayWeekPreloadFailed] = useState(false);
   const isManualRef = useRef(false);
   const lastBootstrapAtRef = useRef(0);
+  const selectedWeekStartRef = useRef<string | null>(null);
+  selectedWeekStartRef.current = selectedWeekStart;
+  const weeksCacheRef = useRef<Record<string, PublicWeekResponse>>({});
+  weeksCacheRef.current = weeksCache;
+  const weekFetchSeqRef = useRef<Record<string, number>>({});
 
   const setManualMode = useCallback((manual: boolean) => {
     isManualRef.current = manual;
@@ -113,36 +163,78 @@ function PublicMenuView() {
     [],
   );
 
-  const refreshBootstrapSilently = useCallback(async () => {
-    if (Date.now() - lastBootstrapAtRef.current < 15_000) {
-      setNowTickMs(Date.now());
-      return;
-    }
-    try {
-      const result = await fetchPublicBootstrap();
-      if (result.status === 'family_pass_required') {
-        setFamilyPassGate(result.compliance);
-        setBootstrap(null);
+  const refreshBootstrapSilently = useCallback(
+    async (options?: { force?: boolean }) => {
+      const minIntervalMs = options?.force ? 1_000 : 15_000;
+      if (Date.now() - lastBootstrapAtRef.current < minIntervalMs) {
+        setNowTickMs(Date.now());
         return;
       }
-      const { data } = result;
-      const clientNow = Date.now();
-      lastBootstrapAtRef.current = clientNow;
-      setClockOffsetMs(data.serverTime - clientNow);
-      setNowTickMs(clientNow);
-      setFamilyPassGate(null);
-      setBootstrap(data);
-      document.title = data.settings.siteTitle;
-      if (data.initialWeek) {
-        setWeeksCache((prev) => ({
-          ...prev,
-          [data.initialWeek!.week.weekStart]: data.initialWeek!,
-        }));
+      try {
+        const result = await fetchPublicBootstrap();
+        if (result.status === 'family_pass_required') {
+          setFamilyPassGate(result.compliance);
+          setBootstrap(null);
+          return;
+        }
+        const { data } = result;
+        const clientNow = Date.now();
+        lastBootstrapAtRef.current = clientNow;
+        setClockOffsetMs(data.serverTime - clientNow);
+        setNowTickMs(clientNow);
+        setFamilyPassGate(null);
+        setBootstrap(data);
+        document.title = data.settings.siteTitle;
+
+        const { nextCache, staleWeekStarts } = reconcileWeeksCacheWithBootstrap(
+          weeksCacheRef.current,
+          data.availableWeeks,
+          data.initialWeek,
+        );
+        weeksCacheRef.current = nextCache;
+        setWeeksCache(nextCache);
+
+        const resolvedNow = resolveTargetView({
+          nowMs: data.serverTime,
+          cutoffHour: data.settings.cutoffHour,
+          publishedDates: data.availableWeeks.flatMap((w) => w.dayDates),
+        });
+        const todayMonday = resolvedNow.todayPublished
+          ? getMondayOfWeek(resolvedNow.todayDate)
+          : null;
+        const weeksToRefetch = new Set<string>();
+        const activeStart = selectedWeekStartRef.current;
+        for (const staleStart of staleWeekStarts) {
+          if (staleStart === activeStart || staleStart === todayMonday) {
+            weeksToRefetch.add(staleStart);
+          }
+        }
+        for (const weekStart of weeksToRefetch) {
+          const seq = (weekFetchSeqRef.current[weekStart] ?? 0) + 1;
+          weekFetchSeqRef.current[weekStart] = seq;
+          void fetchPublicWeek(weekStart)
+            .then((fresh) => {
+              if (weekFetchSeqRef.current[weekStart] !== seq) {
+                return;
+              }
+              setWeeksCache((prev) => {
+                const existing = prev[weekStart];
+                if (existing && existing.updatedAt >= fresh.updatedAt) {
+                  return prev;
+                }
+                return { ...prev, [weekStart]: fresh };
+              });
+            })
+            .catch(() => {
+              // Ignore transient background refresh error
+            });
+        }
+      } catch {
+        setNowTickMs(Date.now());
       }
-    } catch {
-      setNowTickMs(Date.now());
-    }
-  }, []);
+    },
+    [],
+  );
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
@@ -246,12 +338,12 @@ function PublicMenuView() {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         setTodayWeekPreloadFailed(false);
-        void refreshBootstrapSilently();
+        void refreshBootstrapSilently({ force: true });
       }
     };
     const onPageShow = () => {
       setTodayWeekPreloadFailed(false);
-      void refreshBootstrapSilently();
+      void refreshBootstrapSilently({ force: true });
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('pageshow', onPageShow);

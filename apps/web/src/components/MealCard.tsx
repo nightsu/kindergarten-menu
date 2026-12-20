@@ -6,19 +6,15 @@ import {
   Drumstick,
   Egg,
   Fish,
-  Frown,
-  Heart,
   LeafyGreen,
   Milk,
   Moon,
-  ShieldAlert,
   Soup,
   Sunrise,
   Utensils,
   Wheat,
   type LucideIcon,
 } from 'lucide-react';
-import { Badge } from '@/components/arc/badge/badge';
 import {
   DISH_CATEGORY_LABELS,
   MEAL_SLOT_LABELS,
@@ -30,6 +26,7 @@ import {
 } from '@kabu-menu/shared';
 import { BrickCard, type BrickTone } from './BrickCard.js';
 import styles from './MealCard.module.css';
+import { PreferenceGlyph } from './PreferenceGlyph.js';
 
 export interface MealCardProps {
   slot: MealSlot;
@@ -176,12 +173,14 @@ export function MealCard({
               ? `${rawAllergyText.slice(0, 11)}…`
               : rawAllergyText;
           const dislikeText = dietary.dislike.matchedKeywords.join('、');
-          const likedText = dietary.liked.matchedKeywords.join('、');
-          const showAllergy = dietary.allergy.hasMatch;
-          const showDislike = !showAllergy && dietary.dislike.hasMatch;
-          const showLiked =
-            !showAllergy && !showDislike && dietary.liked.hasMatch;
-          const hasPreferencePill = showAllergy || showDislike || showLiked;
+          const hasPreferencePill = dietary.verdict !== 'neutral';
+          const showNegativeDislikeSwap =
+            (dietary.verdict === 'disliked' ||
+              dietary.verdict === 'maybe_disliked') &&
+            dietary.dislike.matchedInName &&
+            Boolean(dish.allergyAlt) &&
+            !dietary.dislike.matchedInAlt &&
+            !dietary.allergy.matchedInAlt;
           const hasMeta = Boolean(dish.allergyAlt) || dish.truncated;
 
           return (
@@ -222,47 +221,7 @@ export function MealCard({
 
                 {hasPreferencePill ? (
                   <div className={styles.alertPills}>
-                    {showAllergy ? (
-                      <Badge
-                        tone="danger"
-                        size="md"
-                        pill
-                        outline
-                        icon={<ShieldAlert size={12} strokeWidth={1.85} />}
-                        title={`过敏预警：含「${rawAllergyText}」`}
-                        aria-label={`过敏 · ${rawAllergyText}`}
-                      >
-                        {`过敏 · ${allergyText}`}
-                      </Badge>
-                    ) : showDislike ? (
-                      <Badge
-                        tone="warning"
-                        size="md"
-                        pill
-                        icon={<Frown size={12} strokeWidth={1.85} />}
-                        title={`不爱吃：命中「${dislikeText}」`}
-                        aria-label={`不爱吃（${dislikeText}）`}
-                      >
-                        不爱吃
-                      </Badge>
-                    ) : showLiked ? (
-                      <Badge
-                        color="rose"
-                        size="md"
-                        pill
-                        icon={
-                          <Heart
-                            size={11}
-                            strokeWidth={2}
-                            fill="currentColor"
-                          />
-                        }
-                        title={`宝宝爱吃：命中「${likedText}」`}
-                        aria-label={`爱吃（${likedText}）`}
-                      >
-                        爱吃
-                      </Badge>
-                    ) : null}
+                    <PreferenceGlyph match={dietary} size="md" />
                   </div>
                 ) : null}
               </div>
@@ -272,16 +231,11 @@ export function MealCard({
               !dietary.allergy.matchedInAlt &&
               !dietary.dislike.matchedInAlt ? (
                 <p className={styles.altHintDanger}>
-                  原菜含过敏食材「{allergyText}」，请提醒老师更换过敏替代：
-                  {dish.allergyAlt}
+                  {`原菜含过敏食材「${allergyText}」，请提醒老师更换过敏替代：${dish.allergyAlt}`}
                 </p>
-              ) : !showAllergy &&
-                dietary.dislike.matchedInName &&
-                dish.allergyAlt &&
-                !dietary.dislike.matchedInAlt &&
-                !dietary.allergy.matchedInAlt ? (
+              ) : showNegativeDislikeSwap ? (
                 <p className={styles.altHint}>
-                  原菜命中不爱吃「{dislikeText}」，可选替代菜：{dish.allergyAlt}
+                  {`原菜命中不爱吃「${dislikeText}」，可选替代菜：${dish.allergyAlt}`}
                 </p>
               ) : null}
 

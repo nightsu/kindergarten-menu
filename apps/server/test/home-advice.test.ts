@@ -1007,4 +1007,279 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
       close();
     }
   });
+
+  it('stamps conflictResolution on liked+dislike conflicts while preserving allergy red-line veto', async () => {
+    const week = makeWeekWithServedAndEmptyDays();
+    week.days[0]!.meals.lunch = [
+      { name: '鹌鹑蛋红烧肉', allergyAlt: null, note: null, truncated: false },
+      { name: '香菜碎拌牛肉', allergyAlt: null, note: null, truncated: false },
+      { name: '牛奶炖牛肉', allergyAlt: null, note: null, truncated: false },
+    ];
+
+    const dairyFreeAdvice: HomeAdvice = {
+      headline: '宜补清蒸鲈鱼与绿叶菜 · 晚餐清淡搭配',
+      summary: '今日在园主菜蛋白质较丰富，晚餐可补深色绿叶菜与清淡鱼虾。',
+      shouldEat: ['清蒸鲈鱼补优质蛋白', '蒜蓉西兰花补维 C'],
+      avoidOrLess: ['今晚尽量少吃重油红肉'],
+    };
+
+    const gen = vi.fn(async () =>
+      JSON.stringify({
+        days: {
+          '2026-12-14': dairyFreeAdvice,
+        },
+        dishAlerts: {
+          '2026-12-14:lunch:0': {
+            likedHits: ['红烧肉'],
+            dislikeHits: ['鹌鹑蛋'],
+            conflictResolution: 'maybe_liked',
+          },
+          '2026-12-14:lunch:1': {
+            likedHits: ['牛肉'],
+            dislikeHits: ['香菜'],
+            conflictResolution: 'maybe_disliked',
+          },
+          '2026-12-14:lunch:2': {
+            likedHits: ['牛肉'],
+            allergyHits: ['牛奶'],
+          },
+        },
+      }),
+    );
+
+    const generator = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'primaryAdvice',
+          apiKey: 'sk-primary',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-flash',
+        },
+        fallback: null,
+      },
+      gen,
+    );
+
+    const result = await generator.populateWeekAdvice({
+      week,
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['鹌鹑蛋', '香菜'],
+      likedKeywords: ['红烧肉', '牛肉'],
+    });
+
+    const lunch = result.week.days[0]!.meals.lunch!;
+    expect(lunch[0]?.dietaryFlags?.likedHits).toEqual(['红烧肉']);
+    expect(lunch[0]?.dietaryFlags?.dislikeHits).toEqual(['鹌鹑蛋']);
+    expect(lunch[0]?.dietaryFlags?.conflictResolution).toBe('maybe_liked');
+
+    expect(lunch[1]?.dietaryFlags?.likedHits).toEqual(['牛肉']);
+    expect(lunch[1]?.dietaryFlags?.dislikeHits).toEqual(['香菜']);
+    expect(lunch[1]?.dietaryFlags?.conflictResolution).toBe('maybe_disliked');
+
+    // Allergy red-line still suppresses likedHits
+    expect(lunch[2]?.dietaryFlags?.allergyHits).toEqual(['牛奶']);
+    expect(lunch[2]?.dietaryFlags?.likedHits).toEqual([]);
+    expect(lunch[2]?.dietaryFlags?.conflictResolution).toBeUndefined();
+  });
+
+  it('supports asyncAdvice=1 in POST /api/admin/drafts/parse and split upload->parse endpoints with background enrichment and publish auto-heal', async () => {
+    const dir = makeTempDir();
+    let nowMs = Date.parse('2026-12-16T10:00:00+08:00');
+    const baseWeek = makeWeekWithServedAndEmptyDays();
+
+    let adviceRelease!: () => void;
+    let adviceGate = new Promise<void>((resolve) => {
+      adviceRelease = resolve;
+    });
+    const adviceCalls: string[] = [];
+
+    const { app, db, close } = createApp({
+      dbPath: path.join(dir, 'async-pipeline.db'),
+      uploadsDir: path.join(dir, 'uploads'),
+      draftsDir: path.join(dir, 'drafts'),
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => {
+        nowMs += 1000;
+        return nowMs;
+      },
+      visionParser: {
+        isConfigured: () => true,
+        parseMenuImage: async () => ({
+          week: baseWeek,
+          modelUsed: 'deepseek-flash',
+          retried: false,
+          usedFallback: false,
+        }),
+      },
+      homeAdviceGenerator: {
+        isConfigured: () => true,
+        populateWeekAdvice: async ({
+          week,
+          allergyKeywords,
+          dislikeKeywords,
+          likedKeywords,
+        }) => {
+          adviceCalls.push(week.weekStart);
+          await adviceGate;
+          const profileHash = buildDietaryProfileKey({
+            allergyKeywords,
+            dislikeKeywords,
+            likedKeywords,
+          });
+          return {
+            week: {
+              ...week,
+              days: week.days.map((d) =>
+                dayHasServedDishes(d)
+                  ? {
+                      ...d,
+                      homeAdvice: SAMPLE_ADVICE,
+                      meals: {
+                        ...d.meals,
+                        breakfast:
+                          d.meals.breakfast?.map((item) => ({
+                            ...item,
+                            dietaryFlags: {
+                              likedHits: [],
+                              dislikeHits: [],
+                              allergyHits: [],
+                              altLikedHits: [],
+                              altDislikeHits: [],
+                              altAllergyHits: [],
+                              profileHash,
+                            },
+                          })) ?? null,
+                      },
+                    }
+                  : { ...d, homeAdvice: null },
+              ),
+            },
+            modelUsed: 'deepseek-flash',
+            retried: false,
+            usedFallback: false,
+          };
+        },
+      },
+      env: {
+        NODE_ENV: 'test',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        SESSION_SECRET: '0123456789abcdef0123456789abcdef',
+      },
+    });
+
+    try {
+      const cookie = await loginAsAdmin(app);
+
+      // 1. Two-step upload -> parse returns immediately with adviceStatus='running'
+      const uploadForm = new FormData();
+      uploadForm.append(
+        'file',
+        new Blob([Buffer.from(FAKE_JPEG_BYTES)], { type: 'image/jpeg' }),
+        'menu.jpg',
+      );
+      uploadForm.append('weekStart', '2026-12-14');
+
+      const uploadRes = await app.request('/api/admin/drafts/upload', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        body: uploadForm,
+      });
+      expect(uploadRes.status).toBe(201);
+      const { uploadId } = (await uploadRes.json()) as { uploadId: string };
+      expect(uploadId).toBeTruthy();
+
+      const parseRes = await app.request(
+        `/api/admin/drafts/uploads/${encodeURIComponent(uploadId)}/parse`,
+        {
+          method: 'POST',
+          headers: { Cookie: cookie, 'X-Admin-Request': '1' },
+        },
+      );
+      expect(parseRes.status).toBe(201);
+      const parseBody = (await parseRes.json()) as {
+        draft: { id: string; adviceStatus?: string; week: MenuWeek };
+      };
+      expect(parseBody.draft.adviceStatus).toBe('running');
+      expect(parseBody.draft.week.days[0]?.homeAdvice ?? null).toBeNull();
+
+      // Release background Step-2 -> draft gets populated and adviceStatus becomes 'done'
+      adviceRelease();
+      await new Promise((r) => setTimeout(r, 30));
+
+      const draftsRes = await app.request('/api/admin/drafts', {
+        headers: { Cookie: cookie },
+      });
+      const draftsBody = (await draftsRes.json()) as {
+        drafts: Array<{ id: string; adviceStatus?: string; week: MenuWeek }>;
+      };
+      const enrichedDraft = draftsBody.drafts.find(
+        (d) => d.id === parseBody.draft.id,
+      );
+      expect(enrichedDraft?.adviceStatus).toBe('done');
+      expect(enrichedDraft?.week.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+      // 2. Admin edits a typo (clearing homeAdvice) and publishes -> server auto-heals missing homeAdvice in background!
+      adviceGate = Promise.resolve();
+      const editedBeforePublish: MenuWeek = {
+        ...enrichedDraft!.week,
+        days: enrichedDraft!.week.days.map((d, idx) =>
+          idx === 0
+            ? {
+                ...d,
+                homeAdvice: null,
+                meals: {
+                  ...d.meals,
+                  breakfast: [
+                    {
+                      name: '小米南瓜甜粥',
+                      allergyAlt: null,
+                      note: null,
+                      truncated: false,
+                      dietaryFlags: null,
+                    },
+                  ],
+                },
+              }
+            : d,
+        ),
+      };
+      const publishRes = await app.request(
+        `/api/admin/drafts/${encodeURIComponent(parseBody.draft.id)}/publish`,
+        {
+          method: 'POST',
+          headers: {
+            Cookie: cookie,
+            'X-Admin-Request': '1',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(editedBeforePublish),
+        },
+      );
+      expect(publishRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 30));
+
+      const healedWeek = db.getAdminWeek('2026-12-14');
+      expect(healedWeek?.payload.days[0]?.meals.breakfast?.[0]?.name).toBe(
+        '小米南瓜甜粥',
+      );
+      expect(healedWeek?.payload.days[0]?.homeAdvice).toEqual(SAMPLE_ADVICE);
+
+      // 3. Public bootstrap includes revision and updatedAt on availableWeeks
+      const pubRes = await app.request('/api/public/bootstrap');
+      expect(pubRes.status).toBe(200);
+      const pubBody = (await pubRes.json()) as {
+        availableWeeks: Array<{
+          weekStart: string;
+          revision?: number;
+          updatedAt?: string;
+        }>;
+      };
+      expect(pubBody.availableWeeks[0]?.weekStart).toBe('2026-12-14');
+      expect(pubBody.availableWeeks[0]?.revision).toBe(healedWeek?.revision);
+      expect(pubBody.availableWeeks[0]?.updatedAt).toBe(healedWeek?.updatedAt);
+    } finally {
+      close();
+    }
+  });
 });

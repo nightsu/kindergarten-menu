@@ -4,14 +4,18 @@ import {
   inferMondayFromHeaderDateText,
 } from '../src/calendar.js';
 import {
+  DishConflictResolutionSchema,
   DishDietaryFlagsSchema,
   DishItemSchema,
   HomeAdviceSchema,
   MenuDaySchema,
+  MenuDraftResponseSchema,
   MenuWeekSchema,
   PublicSettingsSchema,
   PushSettingsSchema,
+  WeekSummarySchema,
 } from '../src/schema.js';
+import { buildDietaryProfileKey } from '../src/dislike.js';
 import { resolveDayHomeGuide } from '../src/home-guide.js';
 
 function makeValidDay(date: string, weekday: number) {
@@ -319,6 +323,65 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
       },
     });
     expect(resolveDayHomeGuide(emptyDay)).toBeNull();
+
+    // maybe_liked main dish (e.g. 鹌鹑蛋红烧肉) must NOT warn that child ate poorly
+    const maybeLikedProfile = {
+      allergyKeywords: [],
+      dislikeKeywords: ['鹌鹑蛋'],
+      likedKeywords: ['红烧肉'],
+    };
+    const maybeLikedDay = MenuDaySchema.parse({
+      date: '2026-12-14',
+      weekday: 1,
+      meals: {
+        breakfast: [{ name: '小米粥', allergyAlt: null, note: null }],
+        morning_snack: null,
+        lunch: [
+          {
+            name: '鹌鹑蛋红烧肉',
+            allergyAlt: null,
+            note: null,
+            dietaryFlags: {
+              likedHits: ['红烧肉'],
+              dislikeHits: ['鹌鹑蛋'],
+              conflictResolution: 'maybe_liked',
+              profileHash: buildDietaryProfileKey(maybeLikedProfile),
+            },
+          },
+        ],
+        afternoon_snack: null,
+        dinner: null,
+      },
+    });
+    const maybeLikedGuide = resolveDayHomeGuide(maybeLikedDay, maybeLikedProfile);
+    expect(maybeLikedGuide?.summary).not.toContain('不爱吃的');
+
+    // maybe_disliked main dish SHOULD still warn parents to supplement after school
+    const maybeDislikedDay = MenuDaySchema.parse({
+      date: '2026-12-14',
+      weekday: 1,
+      meals: {
+        breakfast: [{ name: '小米粥', allergyAlt: null, note: null }],
+        morning_snack: null,
+        lunch: [
+          {
+            name: '鹌鹑蛋红烧肉',
+            allergyAlt: null,
+            note: null,
+            dietaryFlags: {
+              likedHits: ['红烧肉'],
+              dislikeHits: ['鹌鹑蛋'],
+              conflictResolution: 'maybe_disliked',
+              profileHash: buildDietaryProfileKey(maybeLikedProfile),
+            },
+          },
+        ],
+        afternoon_snack: null,
+        dinner: null,
+      },
+    });
+    const maybeDislikedGuide = resolveDayHomeGuide(maybeDislikedDay, maybeLikedProfile);
+    expect(maybeDislikedGuide?.summary).toContain('不爱吃的「鹌鹑蛋」');
   });
 
   it('defaults allergyKeywords and likedKeywords in PublicSettingsSchema, supports 36-char tags, and keeps DishDietaryFlags backward compatible', () => {
@@ -360,18 +423,55 @@ describe('Seam 1: @kabu-menu/shared domain schemas', () => {
     });
     expect(legacyDish.dietaryFlags).toBeUndefined();
 
-    // DishItem with DishDietaryFlags parses cleanly
+    // DishItem with DishDietaryFlags parses cleanly (including optional conflictResolution)
     const flaggedDish = DishItemSchema.parse({
       name: '清水鹌鹑蛋',
       allergyAlt: null,
       note: null,
       dietaryFlags: DishDietaryFlagsSchema.parse({
         dislikeHits: ['清水蛋'],
+        conflictResolution: DishConflictResolutionSchema.parse('maybe_liked'),
         profileHash: 'a:|d:清水蛋|l:煎鸡蛋',
       }),
     });
     expect(flaggedDish.dietaryFlags?.dislikeHits).toEqual(['清水蛋']);
     expect(flaggedDish.dietaryFlags?.likedHits).toEqual([]);
+    expect(flaggedDish.dietaryFlags?.conflictResolution).toBe('maybe_liked');
+
+    // WeekSummarySchema supports optional revision and updatedAt
+    const summary = WeekSummarySchema.parse({
+      weekStart: '2026-12-14',
+      weekEnd: '2026-12-18',
+      dayDates: ['2026-12-14'],
+      imageUrl: null,
+      revision: 3,
+      updatedAt: '2026-12-14T10:00:00.000Z',
+    });
+    expect(summary.revision).toBe(3);
+    expect(summary.updatedAt).toBe('2026-12-14T10:00:00.000Z');
+
+    // MenuDraftResponseSchema supports optional adviceStatus and adviceError
+    const draftRes = MenuDraftResponseSchema.parse({
+      id: 'draft-1',
+      targetWeekStart: '2026-12-14',
+      week: {
+        schemaVersion: 1,
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-14',
+        headerDateText: null,
+        schoolName: null,
+        days: [makeValidDay('2026-12-14', 1)],
+      },
+      warnings: [],
+      imageUrl: null,
+      modelUsed: 'deepseek-flash',
+      createdAt: '2026-12-14T10:00:00.000Z',
+      expiresAt: '2026-12-21T10:00:00.000Z',
+      adviceStatus: 'running',
+      adviceError: null,
+    });
+    expect(draftRes.adviceStatus).toBe('running');
+    expect(draftRes.adviceError).toBeNull();
 
     const push = PushSettingsSchema.parse({});
     expect(push.dailyPushTime).toBe('20:00');

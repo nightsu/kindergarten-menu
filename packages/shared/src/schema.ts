@@ -27,6 +27,14 @@ export const MEAL_SLOT_LABELS: Record<MealSlot, string> = {
 
 const BRACKET_RE = /[()（）]/;
 
+export const DishConflictResolutionSchema = z.enum([
+  'maybe_liked',
+  'maybe_disliked',
+]);
+export type DishConflictResolution = z.infer<
+  typeof DishConflictResolutionSchema
+>;
+
 export const DishDietaryFlagsSchema = z.object({
   likedHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
   dislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
@@ -34,6 +42,7 @@ export const DishDietaryFlagsSchema = z.object({
   altLikedHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
   altDislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
   altAllergyHits: z.array(z.string().trim().min(1).max(36)).max(10).default([]),
+  conflictResolution: DishConflictResolutionSchema.optional(),
   /** Deterministic signature of the 3-track profile evaluated by AI so removed/changed tags never leave stale flags. */
   profileHash: z.string().trim().min(1).max(128).optional(),
 });
@@ -201,6 +210,8 @@ export const WeekSummarySchema = z.object({
   weekEnd: CalendarDateSchema,
   dayDates: z.array(CalendarDateSchema),
   imageUrl: z.string().nullable(),
+  revision: z.number().int().min(1).optional(),
+  updatedAt: z.string().optional(),
 });
 export type WeekSummary = z.infer<typeof WeekSummarySchema>;
 
@@ -388,6 +399,14 @@ export const DraftWarningSchema = z.object({
 });
 export type DraftWarning = z.infer<typeof DraftWarningSchema>;
 
+export const DraftAdviceStatusSchema = z.enum([
+  'idle',
+  'running',
+  'done',
+  'failed',
+]);
+export type DraftAdviceStatus = z.infer<typeof DraftAdviceStatusSchema>;
+
 export const MenuDraftResponseSchema = z.object({
   id: z.string().min(1),
   targetWeekStart: CalendarDateSchema,
@@ -397,6 +416,8 @@ export const MenuDraftResponseSchema = z.object({
   modelUsed: z.string().min(1),
   createdAt: z.string(),
   expiresAt: z.string(),
+  adviceStatus: DraftAdviceStatusSchema.optional(),
+  adviceError: z.string().nullable().optional(),
 });
 export type MenuDraftResponse = z.infer<typeof MenuDraftResponseSchema>;
 

@@ -29,6 +29,7 @@ export {
 export type {
   DietaryMatchResult,
   DietaryProfileInput,
+  DietaryVerdict,
   DislikeMatchResult,
 } from './dislike.js';
 
@@ -60,8 +61,10 @@ export {
   ComplianceConfigSchema,
   DietarySyncStatusSchema,
   DietarySyncSummarySchema,
+  DishConflictResolutionSchema,
   DishDietaryFlagsSchema,
   DishItemSchema,
+  DraftAdviceStatusSchema,
   DraftWarningSchema,
   DraftWarningTypeSchema,
   FamilyPassRequiredResponseSchema,
@@ -100,8 +103,10 @@ export type {
   ComplianceConfig,
   DietarySyncStatus,
   DietarySyncSummary,
+  DishConflictResolution,
   DishDietaryFlags,
   DishItem,
+  DraftAdviceStatus,
   DraftWarning,
   DraftWarningType,
   FamilyPassRequiredResponse,

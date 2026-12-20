@@ -9,7 +9,10 @@ import {
   type PushSettings,
 } from '@kabu-menu/shared';
 import { AdminDietaryTab } from '../src/components/AdminDietaryTab.js';
-import { AdminMenusTab } from '../src/components/AdminMenusTab.js';
+import {
+  AdminMenusTab,
+  mergePolledAdviceIntoLocalDraft,
+} from '../src/components/AdminMenusTab.js';
 import { AdminSystemTab } from '../src/components/AdminSystemTab.js';
 import {
   Tabs,
@@ -406,8 +409,120 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
 
     expect(html).toContain('过敏 · 芒果');
     expect(html).toContain('原菜含过敏食材「芒果」，可更换替代：银耳雪梨汤');
-    expect(html).toContain('不爱吃');
+    expect(html).toContain('data-verdict="disliked"');
+    expect(html).toContain('不喜欢：命中「菠萝」');
     expect(html).toContain('原菜命中不爱吃「菠萝」，可选替代菜：原味小馒头');
-    expect(html).toContain('爱吃');
+    expect(html).toContain('data-verdict="liked"');
+    expect(html).toContain('喜欢：命中「煎鸡蛋」');
+  });
+
+  it('shows running and failed AI advice status in AdminWeekPreview and merges polled advice without clobbering local typo edits', () => {
+    const runningDraft: MenuDraftResponse = {
+      ...SAMPLE_DRAFT,
+      adviceStatus: 'running',
+    };
+    const html = renderToString(
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
+        drafts={[runningDraft]}
+        dailyQuota={{ date: '2026-12-18', used: 2, limit: 20 }}
+        publishedWeeks={[]}
+        onUploadAndParse={async () => runningDraft}
+        onPublishDraft={async () => {}}
+        onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
+      />,
+    );
+    expect(html).toContain('AI 正在生成回家营养解读与菜品喜好分析');
+
+    const failedDraft: MenuDraftResponse = {
+      ...SAMPLE_DRAFT,
+      adviceStatus: 'failed',
+      adviceError: '上游模型 504 超时',
+    };
+    const failedHtml = renderToString(
+      <AdminMenusTab
+        serverTime={Date.parse('2026-12-18T11:30:00+08:00')}
+        drafts={[failedDraft]}
+        dailyQuota={{ date: '2026-12-18', used: 2, limit: 20 }}
+        publishedWeeks={[]}
+        onUploadAndParse={async () => failedDraft}
+        onPublishDraft={async () => {}}
+        onDeleteDraft={async () => {}}
+        onGenerateAdvice={async (week) => ({ week, modelUsed: 'deepseek-flash' })}
+        onSavePublishedWeek={async () => {}}
+        onDeletePublishedWeek={async () => {}}
+      />,
+    );
+    expect(failedHtml).toContain('AI 回家营养建议暂未生成（上游模型 504 超时）');
+    expect(failedHtml).toContain('重算回家建议');
+
+    // Merge polled server advice into locally edited draft: unmodified dish gets dietaryFlags, modified day keeps local dish name
+    const serverEnriched = {
+      ...SAMPLE_DRAFT.week,
+      days: [
+        {
+          ...SAMPLE_DRAFT.week.days[0]!,
+          homeAdvice: {
+            headline: '宜补绿叶菜',
+            summary: '测试建议',
+            shouldEat: ['清炒油菜'],
+            avoidOrLess: ['少吃油炸'],
+          },
+          meals: {
+            ...SAMPLE_DRAFT.week.days[0]!.meals,
+            breakfast: [
+              {
+                name: '皮蛋瘦肉粥',
+                allergyAlt: null,
+                note: null,
+                truncated: false,
+                dietaryFlags: {
+                  likedHits: ['瘦肉粥'],
+                  dislikeHits: [],
+                  allergyHits: [],
+                  altLikedHits: [],
+                  altDislikeHits: [],
+                  altAllergyHits: [],
+                  profileHash: 'v2:test',
+                },
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const localEdited = {
+      ...SAMPLE_DRAFT.week,
+      days: [
+        {
+          ...SAMPLE_DRAFT.week.days[0]!,
+          meals: {
+            ...SAMPLE_DRAFT.week.days[0]!.meals,
+            lunch: [
+              {
+                name: '清蒸龙利鱼', // admin edited typo locally!
+                allergyAlt: null,
+                note: null,
+                truncated: false,
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const merged = mergePolledAdviceIntoLocalDraft(localEdited, serverEnriched);
+    // Preserves local typo edit on lunch
+    expect(merged.days[0]?.meals.lunch?.[0]?.name).toBe('清蒸龙利鱼');
+    // Adopts newly arrived dietaryFlags on unmodified breakfast dish
+    expect(merged.days[0]?.meals.breakfast?.[0]?.dietaryFlags?.likedHits).toEqual([
+      '瘦肉粥',
+    ]);
+    // Does NOT adopt stale server homeAdvice for the locally modified day
+    expect(merged.days[0]?.homeAdvice).toBeUndefined();
   });
 });

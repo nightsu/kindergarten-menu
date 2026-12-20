@@ -254,6 +254,8 @@ export function createPublicRoutes(deps: PublicRoutesDeps) {
         imageUrl: row.imageFilename
           ? `/api/public/images/${row.imageFilename}`
           : null,
+        revision: row.revision,
+        updatedAt: row.updatedAt,
       }));
 
       const publishedDates = availableWeeks.flatMap((w) => w.dayDates);

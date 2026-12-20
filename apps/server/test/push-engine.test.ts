@@ -248,7 +248,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       const bark = sender1.barkCalls[0]!;
       expect(bark.deviceKeys).toEqual([BARK_KEY_1, BARK_KEY_2]);
       expect(bark.group).toBe('kabu-menu');
-      expect(bark.title).toContain('🍍');
+      expect(bark.title).toContain('☹️');
       expect(bark.title).toContain('菠萝');
       expect(bark.title).toContain('周二');
       expect(bark.body).toContain('菠萝咕咾肉');
@@ -265,7 +265,7 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(wx.appToken).toBe(WXPUSHER_TOKEN);
       expect(wx.topicIds).toEqual([12345, 67890]);
       expect(wx.contentType).toBe(2);
-      expect(wx.summary).toContain('🍍');
+      expect(wx.summary).toContain('☹️');
       expect(wx.summary.length).toBeLessThanOrEqual(90);
       expect(wx.content).toContain('菠萝咕咾肉');
       expect(wx.content).toContain('番茄炒蛋');
@@ -837,9 +837,9 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(sender.barkCalls).toHaveLength(1);
       expect(sender.barkCalls[0]!.title).toContain('🚨 含过敏「菠萝」');
       expect(sender.barkCalls[0]!.title).toContain('今日（周二）在园食谱与回家建议');
-      expect(sender.barkCalls[0]!.body).toContain('❤️ 宝宝爱吃：含「红豆沙包」（干饭开心日）');
-      expect(sender.barkCalls[0]!.body).toContain('❤️红豆沙包');
-      expect(sender.wxCalls[0]!.content).toContain('❤️红豆沙包');
+      expect(sender.barkCalls[0]!.body).toContain('😄 宝宝爱吃：含「红豆沙包」（干饭开心日）');
+      expect(sender.barkCalls[0]!.body).toContain('😄红豆沙包');
+      expect(sender.wxCalls[0]!.content).toContain('😄红豆沙包');
       expect(sender.wxCalls[0]!.content).toContain('点击查看放学加餐与晚餐建议 →');
       expect(sender.barkCalls[0]!.body).toContain('🏠 今晚回家备餐建议');
       expect(sender.barkCalls[0]!.body).toContain('📋 今日在园五餐明细');
@@ -976,6 +976,140 @@ describe('Seam 2: @kabu-menu/server dual-channel push engine (Bark + WxPusher)',
       expect(sender.barkCalls[1]!.url).toBe(
         'https://kabu-menu.ethan-snacks.top/?week=2026-12-21&day=2026-12-21',
       );
+    } finally {
+      close();
+    }
+  });
+
+  it('formats 5-tier emojis (🚨/😄/🙂/😐/☹️) and suppresses negative title/banner alerts on maybe_liked conflicts', async () => {
+    const sender = new FakePushSender();
+    const nowMs = Date.parse('2026-12-14T20:00:00+08:00');
+    const { db, pushEngine, close } = createApp({
+      dbPath: path.join(path.dirname(dbPath), 'five-tier-push.db'),
+      uploadsDir,
+      seedDemoIfEmpty: false,
+      loginFailureDelayMs: 0,
+      clock: () => nowMs,
+      pushSender: sender,
+      env: {
+        NODE_ENV: 'production',
+        ADMIN_PASSWORD: STRONG_PASSWORD,
+        SESSION_SECRET: STRONG_SECRET,
+        BARK_DEVICE_KEYS: BARK_KEY_1,
+        WXPUSHER_APP_TOKEN: WXPUSHER_TOKEN,
+        WXPUSHER_TOPIC_IDS: '12345',
+      },
+    });
+
+    try {
+      const profile = {
+        allergyKeywords: [] as string[],
+        dislikeKeywords: ['鹌鹑蛋', '香菜'],
+        likedKeywords: ['红烧肉', '牛肉'],
+      };
+      db.savePublicSettings(
+        {
+          siteTitle: '宝宝每日食谱',
+          hideSchoolName: true,
+          cutoffHour: 16,
+          ...profile,
+        },
+        new Date(nowMs).toISOString(),
+      );
+
+      // Day 1 (tomorrow 12-15): only maybe_liked conflict (鹌鹑蛋红烧肉) + pure liked (牛肉) -> NO negative alert in title/banner!
+      const { buildDietaryProfileKey } = await import('@kabu-menu/shared');
+      const profileHash = buildDietaryProfileKey(profile);
+      const week: MenuWeek = {
+        schemaVersion: 1,
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-16',
+        headerDateText: null,
+        schoolName: null,
+        days: [
+          {
+            date: '2026-12-15',
+            weekday: 2,
+            meals: {
+              breakfast: [
+                {
+                  name: '鹌鹑蛋红烧肉',
+                  allergyAlt: null,
+                  note: null,
+                  truncated: false,
+                  dietaryFlags: {
+                    likedHits: ['红烧肉'],
+                    dislikeHits: ['鹌鹑蛋'],
+                    allergyHits: [],
+                    altLikedHits: [],
+                    altDislikeHits: [],
+                    altAllergyHits: [],
+                    conflictResolution: 'maybe_liked',
+                    profileHash,
+                  },
+                },
+              ],
+              morning_snack: null,
+              lunch: [
+                {
+                  name: '清炖牛肉',
+                  allergyAlt: null,
+                  note: null,
+                  truncated: false,
+                },
+              ],
+              afternoon_snack: null,
+              dinner: null,
+            },
+          },
+          {
+            date: '2026-12-16',
+            weekday: 3,
+            meals: {
+              breakfast: [
+                {
+                  name: '香菜碎拌牛肉',
+                  allergyAlt: null,
+                  note: null,
+                  truncated: false,
+                  dietaryFlags: {
+                    likedHits: ['牛肉'],
+                    dislikeHits: ['香菜'],
+                    allergyHits: [],
+                    altLikedHits: [],
+                    altDislikeHits: [],
+                    altAllergyHits: [],
+                    conflictResolution: 'maybe_disliked',
+                    profileHash,
+                  },
+                },
+              ],
+              morning_snack: null,
+              lunch: null,
+              afternoon_snack: null,
+              dinner: null,
+            },
+          },
+        ],
+      };
+      db.upsertWeek(week, null, new Date(nowMs).toISOString());
+
+      // Tomorrow 12-15 has maybe_liked only -> NO ☹️ alert in title/banner, renders 🙂 & 😄
+      await pushEngine.runScheduledTick(nowMs);
+      expect(sender.barkCalls).toHaveLength(1);
+      expect(sender.barkCalls[0]!.title).not.toContain('☹️');
+      expect(sender.barkCalls[0]!.title).not.toContain('鹌鹑蛋');
+      expect(sender.barkCalls[0]!.body).not.toContain('不爱吃提醒');
+      expect(sender.barkCalls[0]!.body).toContain('🙂鹌鹑蛋红烧肉');
+      expect(sender.barkCalls[0]!.body).toContain('😄清炖牛肉');
+      expect(sender.wxCalls[0]!.content).toContain('🙂鹌鹑蛋红烧肉');
+
+      // Tomorrow 12-16 has maybe_disliked (香菜碎拌牛肉) -> DOES trigger ☹️ alert in title/banner and renders 😐
+      await pushEngine.runScheduledTick(Date.parse('2026-12-15T20:00:00+08:00'));
+      expect(sender.barkCalls).toHaveLength(2);
+      expect(sender.barkCalls[1]!.title).toContain('☹️ 含「香菜」');
+      expect(sender.barkCalls[1]!.body).toContain('😐香菜碎拌牛肉');
+      expect(sender.wxCalls[1]!.content).toContain('😐香菜碎拌牛肉');
     } finally {
       close();
     }

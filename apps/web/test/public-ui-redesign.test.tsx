@@ -1,16 +1,26 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
+  buildDietaryProfileKey,
+  matchDietaryProfile,
   resolveDayHomeGuide,
   type MenuDay,
   type MenuWeek,
+  type PublicWeekResponse,
   type TargetResolution,
+  type WeekSummary,
 } from '@kabu-menu/shared';
+import { reconcileWeeksCacheWithBootstrap } from '../src/App.js';
 import { BentoMealGrid } from '../src/components/BentoMealGrid.js';
 import { BrickCard } from '../src/components/BrickCard.js';
 import { CalendarHeaderCard } from '../src/components/CalendarHeaderCard.js';
 import { HomeAdviceBar } from '../src/components/HomeAdviceBar.js';
 import { MealCard } from '../src/components/MealCard.js';
+import {
+  PreferenceGlyph,
+  buildPreferenceExplanation,
+  computeClampedPopoverStyle,
+} from '../src/components/PreferenceGlyph.js';
 import {
   consumeAdviceParamFromUrl,
   readUrlSelection,
@@ -113,7 +123,13 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(html).toContain('今');
   });
 
-  it('renders MealCard with Plan A dish category chips, Plan 1 preference pills (Heart/Frown/ShieldAlert), and compact unserved dinner strip', () => {
+  it('renders MealCard with Plan A dish category chips, 5-tier textless face icon badges (Laugh/Smile/Meh/Frown/ShieldAlert), and compact unserved dinner strip', () => {
+    const conflictProfile = {
+      likedKeywords: ['煎荷包蛋', '红烧肉', '牛肉'],
+      allergyKeywords: ['鳕鱼'],
+      dislikeKeywords: ['菠萝', '鹌鹑蛋', '香菜'],
+    };
+    const conflictHash = buildDietaryProfileKey(conflictProfile);
     const lunchHtml = renderToString(
       <MealCard
         slot="lunch"
@@ -131,10 +147,42 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
             note: null,
             truncated: false,
           },
+          {
+            name: '鹌鹑蛋红烧肉',
+            allergyAlt: '番茄炒蛋',
+            note: null,
+            truncated: false,
+            dietaryFlags: {
+              likedHits: ['红烧肉'],
+              dislikeHits: ['鹌鹑蛋'],
+              allergyHits: [],
+              altLikedHits: [],
+              altDislikeHits: [],
+              altAllergyHits: [],
+              conflictResolution: 'maybe_liked',
+              profileHash: conflictHash,
+            },
+          },
+          {
+            name: '香菜碎拌牛肉',
+            allergyAlt: null,
+            note: null,
+            truncated: false,
+            dietaryFlags: {
+              likedHits: ['牛肉'],
+              dislikeHits: ['香菜'],
+              allergyHits: [],
+              altLikedHits: [],
+              altDislikeHits: [],
+              altAllergyHits: [],
+              conflictResolution: 'maybe_disliked',
+              profileHash: conflictHash,
+            },
+          },
         ]}
-        likedKeywords={['煎荷包蛋']}
-        allergyKeywords={['鳕鱼']}
-        dislikeKeywords={['菠萝']}
+        likedKeywords={conflictProfile.likedKeywords}
+        allergyKeywords={conflictProfile.allergyKeywords}
+        dislikeKeywords={conflictProfile.dislikeKeywords}
         isActiveSlot
       />,
     );
@@ -144,14 +192,25 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
     expect(lunchHtml).toContain('data-category="egg_soy"');
     expect(lunchHtml).toContain('正餐主食');
     expect(lunchHtml).toContain('当前餐次');
+    // Allergy keeps explicit red text pill
     expect(lunchHtml).toContain('过敏 · 鳕鱼');
     expect(lunchHtml).toContain('lucide-shield-alert');
-    expect(lunchHtml).toContain('不爱吃');
-    expect(lunchHtml).toContain('不爱吃（菠萝）');
+    // Textless 4-tier face icon badges with descriptive aria-label/title
+    expect(lunchHtml).toContain('data-verdict="disliked"');
+    expect(lunchHtml).toContain('不喜欢：命中「菠萝」');
     expect(lunchHtml).toContain('lucide-frown');
-    expect(lunchHtml).toContain('爱吃');
-    expect(lunchHtml).toContain('爱吃（煎荷包蛋）');
-    expect(lunchHtml).toContain('lucide-heart');
+    expect(lunchHtml).toContain('data-verdict="liked"');
+    expect(lunchHtml).toContain('喜欢：命中「煎荷包蛋」');
+    expect(lunchHtml).toContain('lucide-laugh');
+    expect(lunchHtml).toContain('data-verdict="maybe_liked"');
+    expect(lunchHtml).toContain('可能喜欢：爱吃「红烧肉」，含「鹌鹑蛋」（可挑出）');
+    expect(lunchHtml).toContain('lucide-smile');
+    expect(lunchHtml).toContain('data-verdict="maybe_disliked"');
+    expect(lunchHtml).toContain('可能不喜欢：含「香菜」（虽有「牛肉」）');
+    expect(lunchHtml).toContain('lucide-meh');
+    // maybe_liked dish must NOT show negative dislike swap hint
+    expect(lunchHtml).not.toContain('原菜命中不爱吃「鹌鹑蛋」');
+    expect(lunchHtml).toContain('原菜命中不爱吃「菠萝」');
     expect(lunchHtml).toContain('过敏替代：番茄炒肉丝');
 
     const breakfastHtml = renderToString(
@@ -389,5 +448,114 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
         value: originalWindow,
       });
     }
+  });
+
+  it('reconciles weeksCache against refreshed bootstrap summaries: evicts deleted and stale updatedAt weeks while keeping fresh ones', () => {
+    const week1Old: PublicWeekResponse = {
+      week: SAMPLE_WEEK,
+      imageUrl: null,
+      updatedAt: '2026-12-14T08:00:00.000Z',
+    };
+    const week2Fresh: PublicWeekResponse = {
+      week: {
+        ...SAMPLE_WEEK,
+        weekStart: '2026-12-21',
+        weekEnd: '2026-12-21',
+        days: [{ ...SAMPLE_DAY, date: '2026-12-21', weekday: 1 }],
+      },
+      imageUrl: null,
+      updatedAt: '2026-12-18T10:00:00.000Z',
+    };
+    const weekDeleted: PublicWeekResponse = {
+      week: {
+        ...SAMPLE_WEEK,
+        weekStart: '2026-12-07',
+        weekEnd: '2026-12-07',
+        days: [{ ...SAMPLE_DAY, date: '2026-12-07', weekday: 1 }],
+      },
+      imageUrl: null,
+      updatedAt: '2026-12-07T08:00:00.000Z',
+    };
+
+    const availableWeeks: WeekSummary[] = [
+      {
+        weekStart: '2026-12-14',
+        weekEnd: '2026-12-18',
+        dayDates: ['2026-12-18'],
+        imageUrl: null,
+        revision: 2,
+        updatedAt: '2026-12-14T12:00:00.000Z', // changed!
+      },
+      {
+        weekStart: '2026-12-21',
+        weekEnd: '2026-12-21',
+        dayDates: ['2026-12-21'],
+        imageUrl: null,
+        revision: 1,
+        updatedAt: '2026-12-18T10:00:00.000Z', // unchanged
+      },
+    ];
+
+    const { nextCache, staleWeekStarts } = reconcileWeeksCacheWithBootstrap(
+      {
+        '2026-12-07': weekDeleted,
+        '2026-12-14': week1Old,
+        '2026-12-21': week2Fresh,
+      },
+      availableWeeks,
+      null,
+    );
+
+    expect(nextCache['2026-12-07']).toBeUndefined();
+    expect(nextCache['2026-12-14']).toBeUndefined();
+    expect(nextCache['2026-12-21']).toBe(week2Fresh);
+    expect(staleWeekStarts).toEqual(['2026-12-14']);
+  });
+
+  it('PreferenceGlyph opens popover with clamped viewport coordinates and closes cleanly on Escape/outside pointerdown', () => {
+    const match = matchDietaryProfile(
+      { name: '鹌鹑蛋红烧肉', allergyAlt: null, dietaryFlags: null },
+      {
+        allergyKeywords: [],
+        dislikeKeywords: ['鹌鹑蛋'],
+        likedKeywords: ['红烧肉'],
+      },
+    );
+    expect(match.verdict).toBe('maybe_liked');
+    expect(buildPreferenceExplanation(match)).toBe(
+      '可能喜欢：爱吃「红烧肉」，含「鹌鹑蛋」（可挑出）',
+    );
+
+    // Closed SSR state: aria-expanded="false", no role="status" popover
+    const closedHtml = renderToString(<PreferenceGlyph match={match} size="md" />);
+    expect(closedHtml).toContain('aria-expanded="false"');
+    expect(closedHtml).not.toContain('role="status"');
+
+    // Left-edge trigger on 375px mobile viewport clamps left to 8px (never overflows left edge)
+    const leftClamped = computeClampedPopoverStyle(
+      { left: 10, top: 200, bottom: 226, width: 26 },
+      375,
+      812,
+      200,
+    );
+    expect(leftClamped).toEqual({ left: '8px', bottom: '618px' });
+
+    // Right-edge trigger on 375px mobile viewport clamps right within [8px, 367px]
+    const rightClamped = computeClampedPopoverStyle(
+      { left: 345, top: 200, bottom: 226, width: 26 },
+      375,
+      812,
+      200,
+    );
+    expect(rightClamped).toEqual({ left: '167px', bottom: '618px' });
+
+    // Near top edge (rect.top < 56) flips popover below trigger button
+    const flippedBelow = computeClampedPopoverStyle(
+      { left: 160, top: 24, bottom: 50, width: 26 },
+      375,
+      812,
+      180,
+    );
+    expect(flippedBelow).toEqual({ left: '83px', top: '56px' });
   });
 });

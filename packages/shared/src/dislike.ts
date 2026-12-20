@@ -121,13 +121,23 @@ export interface DietaryProfileInput {
   likedKeywords?: readonly string[];
 }
 
+export type DietaryVerdict =
+  | 'allergy'
+  | 'liked'
+  | 'maybe_liked'
+  | 'maybe_disliked'
+  | 'disliked'
+  | 'neutral';
+
 export interface DietaryMatchResult {
   allergy: DislikeMatchResult;
   dislike: DislikeMatchResult;
   liked: DislikeMatchResult;
-  /** True when allergy OR dislike matched (negative alert). Kept for backward compatibility. */
+  /** 5-tier combined verdict (plus 'neutral'). */
+  verdict: DietaryVerdict;
+  /** True when verdict is a negative alert ('allergy' | 'disliked' | 'maybe_disliked'). Kept for backward compatibility. */
   hasAnyMatch: boolean;
-  /** Explicit alias for negative alerts (allergy || dislike). */
+  /** Explicit alias for negative alerts (verdict is 'allergy' | 'disliked' | 'maybe_disliked'). */
   hasAlertMatch: boolean;
 }
 
@@ -261,13 +271,14 @@ function mergeAiAndLiteralTrack(
 }
 
 /**
- * Three-track hybrid dietary matcher:
+ * Three-track hybrid dietary matcher with 5-tier verdict resolution:
  * - Scans ONLY DishItem.name and DishItem.allergyAlt (strictly ignoring DishItem.note).
  * - Uses AI semantic DishItem.dietaryFlags when its profileHash matches the current
  *   3-track profile, combined with literal substring safety-net matching.
  * - Falls back cleanly to literal matching when dietaryFlags are absent or stale.
- * - Enforces safety precedence: allergy > dislike > liked (a dish is never
- *   simultaneously liked and allergy/dislike).
+ * - Enforces allergy red-line: allergy always suppresses liked and produces verdict 'allergy'.
+ * - When !allergy.hasMatch, liked and dislike are evaluated independently; conflicts resolve
+ *   via fresh AI `conflictResolution` ('maybe_liked' | 'maybe_disliked'), defaulting to 'maybe_liked'.
  */
 export function matchDietaryProfile(
   dish: Pick<DishItem, 'name' | 'allergyAlt' | 'dietaryFlags'>,
@@ -284,7 +295,7 @@ export function matchDietaryProfile(
     typeof flags.profileHash === 'string' &&
     flags.profileHash === profileKey;
 
-  // 1. Allergy track (highest precedence)
+  // 1. Allergy track (highest precedence — safety red-line)
   const allowedAllergy = buildCanonicalKeywordLookup(allergyKeywords);
   const literalAllergy =
     allergyKeywords.length > 0
@@ -331,9 +342,9 @@ export function matchDietaryProfile(
           )
         : literalDislike;
 
-  // 3. Liked track (scans ONLY main dish name, never allergyAlt; suppressed whenever dish hits allergy or dislike)
+  // 3. Liked track (scans ONLY main dish name, never allergyAlt; suppressed ONLY on allergy hit)
   let liked: DislikeMatchResult = EMPTY_MATCH;
-  if (likedKeywords.length > 0 && !allergy.hasMatch && !dislike.hasMatch) {
+  if (likedKeywords.length > 0 && !allergy.hasMatch) {
     const allowedLiked = buildCanonicalKeywordLookup(likedKeywords);
     const literalLiked = matchDislikes(
       { name: dish.name, allergyAlt: null },
@@ -345,16 +356,45 @@ export function matchDietaryProfile(
           [],
           literalLiked,
           allowedLiked,
+          allergyMatchedLower,
         )
-      : literalLiked;
+      : mergeAiAndLiteralTrack(
+          [],
+          [],
+          literalLiked,
+          allowedLiked,
+          allergyMatchedLower,
+        );
   }
 
-  const hasAlertMatch = allergy.hasMatch || dislike.hasMatch;
+  let verdict: DietaryVerdict;
+  if (allergy.hasMatch) {
+    verdict = 'allergy';
+  } else if (liked.hasMatch && !dislike.matchedInName) {
+    verdict = 'liked';
+  } else if (liked.hasMatch && dislike.matchedInName) {
+    verdict =
+      flagsAreFresh &&
+      (flags?.conflictResolution === 'maybe_liked' ||
+        flags?.conflictResolution === 'maybe_disliked')
+        ? flags.conflictResolution
+        : 'maybe_liked';
+  } else if (dislike.hasMatch) {
+    verdict = 'disliked';
+  } else {
+    verdict = 'neutral';
+  }
+
+  const hasAlertMatch =
+    verdict === 'allergy' ||
+    verdict === 'disliked' ||
+    verdict === 'maybe_disliked';
 
   return {
     allergy,
     dislike,
     liked,
+    verdict,
     hasAnyMatch: hasAlertMatch,
     hasAlertMatch,
   };

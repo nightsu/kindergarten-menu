@@ -19,6 +19,7 @@ import {
   type MenuWeek,
   type PublicSettings,
 } from '@kabu-menu/shared';
+import { BackgroundAdviceRunner } from '../ai/background-advice-runner.js';
 import {
   HomeAdviceGeneratorError,
   type HomeAdviceGeneratorPort,
@@ -133,6 +134,23 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     warning: null,
     completedAt: null,
   };
+
+  // Sliding-window quota limiter for on-demand and background AI advice generation
+  const adviceQuotaLimiter = new DualLayerRateLimiter({
+    perIpMaxFailures: 20,
+    perIpWindowMs: 15 * 60 * 1000,
+    globalMaxFailures: 60,
+    globalWindowMs: 60 * 60 * 1000,
+    clock,
+  });
+
+  const backgroundAdviceRunner = new BackgroundAdviceRunner({
+    db,
+    draftStore,
+    homeAdviceGenerator,
+    adviceQuotaLimiter,
+    clock,
+  });
 
   async function runDietarySyncLoop(params: {
     runId: number;
@@ -253,15 +271,6 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
 
     return { superseded: false, updatedWeeks, updatedDrafts, warning };
   }
-
-  // Sliding-window quota limiter for on-demand AI advice generation (counts every accepted call)
-  const adviceQuotaLimiter = new DualLayerRateLimiter({
-    perIpMaxFailures: 20,
-    perIpWindowMs: 15 * 60 * 1000,
-    globalMaxFailures: 60,
-    globalWindowMs: 60 * 60 * 1000,
-    clock,
-  });
 
   const adminLoginLimiter = new DualLayerRateLimiter({
     perIpMaxFailures: 5,
@@ -494,7 +503,12 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         familyPassEnabled: security.familyPasscode !== null,
         familyShareUrl,
         weeks: db.listAdminWeeks().map(toAdminWeekResponse),
-        dietarySyncStatus: latestSyncStatus,
+        dietarySyncStatus: {
+          ...latestSyncStatus,
+          running:
+            latestSyncStatus.running ||
+            backgroundAdviceRunner.hasRunningPublishedEnrichment(),
+        },
       };
       return c.json(response, 200);
     })
@@ -564,6 +578,8 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
 
       const updatedAt = new Date(clock()).toISOString();
       const saved = db.upsertWeek(normalizedWeek, undefined, updatedAt);
+      const clientIp = extractClientIp(c, security.trustProxy);
+      backgroundAdviceRunner.enqueuePublishedWeekAutoHeal(saved, clientIp);
       return respondWithPublishedWeek(
         c,
         toAdminWeekResponse(saved),
@@ -853,8 +869,10 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
         draftStore,
         visionParser,
         homeAdviceGenerator,
+        backgroundAdviceRunner,
         pushEngine,
         clock,
+        trustProxy: security.trustProxy,
         toAdminWeekResponse,
       }),
     );
@@ -864,6 +882,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     isAdminAuthenticated,
     cancelBackgroundTasks: () => {
       activeSyncRunId += 1;
+      backgroundAdviceRunner.cancel();
     },
   };
 }

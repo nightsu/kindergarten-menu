@@ -5,11 +5,23 @@ import {
   matchDietaryProfile,
   resolveDayHomeGuide,
   type DietaryProfileInput,
+  type DietaryVerdict,
   type DishItem,
   type MenuDay,
   type MenuWeek,
   type PublicSettings,
 } from '@kabu-menu/shared';
+
+const VERDICT_PUSH_STYLE: Record<
+  Exclude<DietaryVerdict, 'neutral'>,
+  { emoji: string; htmlColor: string }
+> = {
+  allergy: { emoji: '🚨', htmlColor: '#b91c1c' },
+  liked: { emoji: '😄', htmlColor: '#be123c' },
+  maybe_liked: { emoji: '🙂', htmlColor: '#b45309' },
+  maybe_disliked: { emoji: '😐', htmlColor: '#9a3412' },
+  disliked: { emoji: '☹️', htmlColor: '#ae4613' },
+};
 
 const WEEKDAY_CN = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -99,29 +111,35 @@ function collectDayDietaryMatches(
     }
     for (const dish of dishes) {
       const res = matchDietaryProfile(dish, profile);
-      for (const kw of res.allergy.matchedKeywords) {
-        const lower = kw.toLowerCase();
-        if (!seenAllergy.has(lower)) {
-          seenAllergy.add(lower);
-          matchedAllergies.push(kw);
+      if (res.verdict === 'allergy') {
+        for (const kw of res.allergy.matchedKeywords) {
+          const lower = kw.toLowerCase();
+          if (!seenAllergy.has(lower)) {
+            seenAllergy.add(lower);
+            matchedAllergies.push(kw);
+          }
         }
       }
-      for (const kw of res.dislike.matchedKeywords) {
-        const lower = kw.toLowerCase();
-        if (!seenDislike.has(lower) && !seenAllergy.has(lower)) {
-          seenDislike.add(lower);
-          matchedDislikes.push(kw);
+      if (res.verdict === 'disliked' || res.verdict === 'maybe_disliked') {
+        for (const kw of res.dislike.matchedKeywords) {
+          const lower = kw.toLowerCase();
+          if (!seenDislike.has(lower) && !seenAllergy.has(lower)) {
+            seenDislike.add(lower);
+            matchedDislikes.push(kw);
+          }
         }
       }
-      for (const kw of res.liked.matchedKeywords) {
-        const lower = kw.toLowerCase();
-        if (
-          !seenLiked.has(lower) &&
-          !seenAllergy.has(lower) &&
-          !seenDislike.has(lower)
-        ) {
-          seenLiked.add(lower);
-          matchedLiked.push(kw);
+      if (res.verdict === 'liked') {
+        for (const kw of res.liked.matchedKeywords) {
+          const lower = kw.toLowerCase();
+          if (
+            !seenLiked.has(lower) &&
+            !seenAllergy.has(lower) &&
+            !seenDislike.has(lower)
+          ) {
+            seenLiked.add(lower);
+            matchedLiked.push(kw);
+          }
         }
       }
     }
@@ -134,13 +152,8 @@ function formatDishPlain(
   profile: DietaryProfileInput,
 ): string {
   const res = matchDietaryProfile(dish, profile);
-  const flag = res.allergy.hasMatch
-    ? '🚨'
-    : res.dislike.hasMatch
-      ? '🍍'
-      : res.liked.hasMatch
-        ? '❤️'
-        : '';
+  const flag =
+    res.verdict === 'neutral' ? '' : VERDICT_PUSH_STYLE[res.verdict].emoji;
   const alt = dish.allergyAlt ? `（过敏替代：${dish.allergyAlt}）` : '';
   return `${flag}${dish.name}${alt}`;
 }
@@ -151,14 +164,11 @@ function formatDishHtml(
 ): string {
   const res = matchDietaryProfile(dish, profile);
   let nameHtml: string;
-  if (res.allergy.hasMatch) {
-    nameHtml = `<strong style="color:#b91c1c;">🚨${escapeHtml(dish.name)}</strong>`;
-  } else if (res.dislike.hasMatch) {
-    nameHtml = `<strong style="color:#ae4613;">🍍${escapeHtml(dish.name)}</strong>`;
-  } else if (res.liked.hasMatch) {
-    nameHtml = `<strong style="color:#be123c;">❤️${escapeHtml(dish.name)}</strong>`;
-  } else {
+  if (res.verdict === 'neutral') {
     nameHtml = escapeHtml(dish.name);
+  } else {
+    const { emoji, htmlColor } = VERDICT_PUSH_STYLE[res.verdict];
+    nameHtml = `<strong style="color:${htmlColor};">${emoji}${escapeHtml(dish.name)}</strong>`;
   }
   const altHtml = dish.allergyAlt
     ? `<span style="color:#666;">（过敏替代：${escapeHtml(dish.allergyAlt)}）</span>`
@@ -189,7 +199,7 @@ function buildDietaryAlertTitlePrefix(
     return `🚨 含过敏「${matchedAllergies.join('、')}」`;
   }
   if (matchedDislikes.length > 0) {
-    return `🍍 含「${matchedDislikes.join('、')}」`;
+    return `☹️ 含「${matchedDislikes.join('、')}」`;
   }
   return null;
 }
@@ -255,19 +265,19 @@ export function formatTomorrowMenuMessage(
 
   if (matchedDislikes.length > 0) {
     plainLines.push(
-      `🍍 不爱吃提醒：${dayContextLabel}含「${matchedDislikes.join('、')}」`,
+      `☹️ 不爱吃提醒：${dayContextLabel}含「${matchedDislikes.join('、')}」`,
     );
     htmlBlocks.push(
-      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：${escapeHtml(dayContextLabel)}包含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">☹️ 不爱吃提醒：${escapeHtml(dayContextLabel)}包含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
     );
   }
 
   if (matchedLiked.length > 0) {
     plainLines.push(
-      `❤️ 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
+      `😄 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
     );
     htmlBlocks.push(
-      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">❤️ 宝宝爱吃：${escapeHtml(dayContextLabel)}含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">😄 宝宝爱吃：${escapeHtml(dayContextLabel)}含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
     );
   }
 
@@ -340,7 +350,7 @@ export function formatTomorrowMenuMessage(
     matchedAllergies.length > 0
       ? `🚨含过敏${matchedAllergies.join('、')} | ${plainLines.slice(1, 3).join(' / ')}`
       : matchedDislikes.length > 0
-        ? `🍍含${matchedDislikes.join('、')} | ${plainLines.slice(1, 3).join(' / ')}`
+        ? `☹️含${matchedDislikes.join('、')} | ${plainLines.slice(1, 3).join(' / ')}`
         : plainLines.slice(0, 2).join(' / ') || title;
   const wxPusherSummary = summarySource.slice(0, 90);
 
@@ -406,18 +416,18 @@ export function formatTodayMorningMessage(
   }
 
   if (matchedDislikes.length > 0) {
-    plainLines.push(`🍍 不爱吃提醒：今日含「${matchedDislikes.join('、')}」`);
+    plainLines.push(`☹️ 不爱吃提醒：今日含「${matchedDislikes.join('、')}」`);
     htmlBlocks.push(
-      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">🍍 不爱吃提醒：今日在园含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff4ec;border:1px solid #f4b78c;border-radius:8px;color:#ae4613;font-weight:600;">☹️ 不爱吃提醒：今日在园含「${escapeHtml(matchedDislikes.join('、'))}」</p>`,
     );
   }
 
   if (matchedLiked.length > 0) {
     plainLines.push(
-      `❤️ 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
+      `😄 宝宝爱吃：含「${matchedLiked.join('、')}」（干饭开心日）`,
     );
     htmlBlocks.push(
-      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">❤️ 宝宝爱吃：今日在园含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
+      `<p style="margin:0 0 10px 0;padding:8px 10px;background:#fff1f2;border:1px solid #fecdd3;border-radius:8px;color:#be123c;font-weight:600;">😄 宝宝爱吃：今日在园含「${escapeHtml(matchedLiked.join('、'))}」（干饭开心日）</p>`,
     );
   }
 
@@ -470,7 +480,7 @@ export function formatTodayMorningMessage(
   const barkBody =
     plainLines.length > 0 ? plainLines.join('\n') : '今日暂无具体菜品记录';
   const summarySource = guide
-    ? `🏠${guide.headline} | ${matchedAllergies.length > 0 ? `🚨含过敏${matchedAllergies.join('、')}` : matchedDislikes.length > 0 ? `🍍含${matchedDislikes.join('、')}` : `今日${weekdayLabel}`}`
+    ? `🏠${guide.headline} | ${matchedAllergies.length > 0 ? `🚨含过敏${matchedAllergies.join('、')}` : matchedDislikes.length > 0 ? `☹️含${matchedDislikes.join('、')}` : `今日${weekdayLabel}`}`
     : plainLines.slice(0, 2).join(' / ') || title;
   const wxPusherSummary = summarySource.slice(0, 90);
 

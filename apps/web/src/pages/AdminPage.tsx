@@ -50,11 +50,13 @@ import {
   loginAdmin,
   logoutAdmin,
   parseMenuImageToDraft,
+  parseUploadedMenuImageToDraft,
   publishAdminDraft,
   saveAdminPushSettings,
   saveAdminSettings,
   saveAdminWeek,
   sendAdminTestPush,
+  uploadMenuImageForDraft,
 } from '../lib/admin-api.js';
 import { useAppTheme } from '../lib/theme.js';
 import styles from './AdminPage.module.css';
@@ -198,8 +200,15 @@ export default function AdminPage() {
     };
   }, [loadBootstrap]);
 
+  const hasRunningDraftAdvice =
+    draftsData?.drafts.some((d) => d.adviceStatus === 'running') ?? false;
+  const hasRunningBackgroundWork =
+    syncPolling ||
+    hasRunningDraftAdvice ||
+    Boolean(bootstrap?.dietarySyncStatus?.running);
+
   useEffect(() => {
-    if (!syncPolling || !authenticated) {
+    if (!hasRunningBackgroundWork || !authenticated) {
       return;
     }
     let cancelled = false;
@@ -216,7 +225,7 @@ export default function AdminPage() {
             setDraftsData(drafts);
           }
           const status = data.dietarySyncStatus;
-          if (!status || !status.running) {
+          if (syncPolling && (!status || !status.running)) {
             setSyncPolling(false);
             if (status?.warning) {
               setNotice({
@@ -243,17 +252,17 @@ export default function AdminPage() {
             }
           }
         } catch {
-          if (!cancelled) {
+          if (!cancelled && syncPolling) {
             setSyncPolling(false);
           }
         }
       })();
-    }, 3000);
+    }, 2500);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [syncPolling, authenticated]);
+  }, [hasRunningBackgroundWork, syncPolling, authenticated]);
 
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -292,16 +301,99 @@ export default function AdminPage() {
     setNotice(null);
   };
 
+  const handleUploadImage = async (params: {
+    blob: Blob;
+    filename: string;
+    onProgress: (percent: number) => void;
+    signal: AbortSignal;
+  }): Promise<string | null> => {
+    setNotice(null);
+    try {
+      const uploaded = await uploadMenuImageForDraft(params);
+      return uploaded.uploadId;
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return null;
+      }
+      setNotice({
+        tone: 'danger',
+        title: '食谱图片上传失败',
+        text: err instanceof Error ? err.message : '请检查网络连接后重试',
+      });
+      return null;
+    }
+  };
+
+  const handleParseUploadedImage = async (
+    uploadId: string,
+  ): Promise<MenuDraftResponse | null> => {
+    try {
+      const result = await parseUploadedMenuImageToDraft(uploadId, {
+        asyncAdvice: true,
+      });
+      const latestDrafts = await fetchAdminDrafts();
+      setDraftsData(latestDrafts);
+      if (result.draft.adviceStatus === 'running') {
+        setNotice({
+          tone: 'info',
+          title: 'AI 识图完成，正在后台生成营养解读…',
+          text: `已由 ${result.draft.modelUsed} 识别归属周 ${result.draft.targetWeekStart}，你可以立即核对菜名或修改错字，AI 营养建议与五档喜好分析将在后台自动刷入。`,
+        });
+      } else if (result.adviceWarning) {
+        setNotice({
+          tone: 'warning',
+          title: 'AI 识图完成（回家建议待补齐）',
+          text: result.adviceWarning,
+        });
+      } else {
+        setNotice({
+          tone: 'success',
+          title: 'AI 视觉识别完成',
+          text: `已由 ${result.draft.modelUsed} 识别归属周 ${result.draft.targetWeekStart} 并生成回家营养建议，请在下方确认发布。`,
+        });
+      }
+      return result.draft;
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 401) {
+        setAuthenticated(false);
+        return null;
+      }
+      setNotice({
+        tone: 'danger',
+        title: 'AI 识别未完成',
+        text:
+          err instanceof Error
+            ? err.message
+            : '请检查模型配置或更换清晰原图重试',
+      });
+      const latestDrafts = await fetchAdminDrafts().catch(() => null);
+      if (latestDrafts) {
+        setDraftsData(latestDrafts);
+      }
+      return null;
+    }
+  };
+
   const handleUploadAndParse = async (params: {
     blob: Blob;
     filename: string;
   }): Promise<MenuDraftResponse | null> => {
     setNotice(null);
     try {
-      const result = await parseMenuImageToDraft(params);
+      const result = await parseMenuImageToDraft({
+        ...params,
+        asyncAdvice: true,
+      });
       const latestDrafts = await fetchAdminDrafts();
       setDraftsData(latestDrafts);
-      if (result.adviceWarning) {
+      if (result.draft.adviceStatus === 'running') {
+        setNotice({
+          tone: 'info',
+          title: 'AI 识图完成，正在后台生成营养解读…',
+          text: `已由 ${result.draft.modelUsed} 识别归属周 ${result.draft.targetWeekStart}，你可以立即核对菜名或修改错字，AI 营养建议与五档喜好分析将在后台自动刷入。`,
+        });
+      } else if (result.adviceWarning) {
         setNotice({
           tone: 'warning',
           title: 'AI 识图完成（回家建议待补齐）',
@@ -751,6 +843,8 @@ export default function AdminPage() {
                   dislikeKeywords: bootstrap.settings.dislikeKeywords,
                   allergyKeywords: bootstrap.settings.allergyKeywords,
                 }}
+                onUploadImage={handleUploadImage}
+                onParseUploadedImage={handleParseUploadedImage}
                 onUploadAndParse={handleUploadAndParse}
                 onPublishDraft={handlePublishDraft}
                 onDeleteDraft={handleDeleteDraft}

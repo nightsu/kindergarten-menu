@@ -895,7 +895,7 @@ describe('Seam 2: AI Vision Parsing, Persisted Drafts & Shortcut Token', () => {
       // PushEngine immediately dispatched tomorrow's (2026-12-14) preview to both Bark & WxPusher
       expect(published.pushDispatch?.targetDate).toBe('2026-12-14');
       expect(barkCalls).toHaveLength(1);
-      expect(barkCalls[0]?.title).toContain('🍍');
+      expect(barkCalls[0]?.title).toContain('☹️');
       expect(barkCalls[0]?.body).toContain('菠萝咕咾肉');
       expect(wxCalls).toHaveLength(1);
       expect(wxCalls[0]?.content).toContain('菠萝咕咾肉');

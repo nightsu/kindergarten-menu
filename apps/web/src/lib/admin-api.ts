@@ -214,10 +214,158 @@ export async function fetchAdminDrafts(): Promise<AdminDraftsListResponse> {
   return AdminDraftsListResponseSchema.parse(await res.json());
 }
 
+export async function uploadMenuImageForDraft(params: {
+  blob: Blob;
+  filename: string;
+  weekStart?: string;
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}): Promise<{
+  uploadId: string;
+  targetWeekStart: string;
+  dailyQuota: AdminDraftsListResponse['dailyQuota'];
+}> {
+  const form = new FormData();
+  form.append('file', params.blob, params.filename);
+  if (params.weekStart) {
+    form.append('weekStart', params.weekStart);
+  }
+
+  // Use XMLHttpRequest when available in browser for real byte-level upload progress (0% -> 100%)
+  if (typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/admin/drafts/upload');
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Admin-Request', '1');
+
+      const onAbort = () => {
+        xhr.abort();
+        reject(new DOMException('Upload aborted', 'AbortError'));
+      };
+      if (params.signal) {
+        if (params.signal.aborted) {
+          onAbort();
+          return;
+        }
+        params.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const pct = Math.min(99, Math.round((event.loaded / event.total) * 100));
+          params.onProgress?.(pct);
+        }
+      };
+
+      xhr.onerror = () => {
+        params.signal?.removeEventListener('abort', onAbort);
+        reject(new AdminApiError('网络连接异常，上传食谱图片失败', 0));
+      };
+
+      xhr.onload = () => {
+        params.signal?.removeEventListener('abort', onAbort);
+        type UploadResponsePayload = {
+          uploadId?: string;
+          targetWeekStart?: string;
+          dailyQuota?: AdminDraftsListResponse['dailyQuota'];
+          error?: string;
+          retryAfterSeconds?: number;
+        };
+        let body: UploadResponsePayload | null = null;
+        try {
+          body = JSON.parse(xhr.responseText) as UploadResponsePayload;
+        } catch {
+          body = null;
+        }
+
+        if (xhr.status >= 200 && xhr.status < 300 && body?.uploadId && body.dailyQuota) {
+          params.onProgress?.(100);
+          resolve({
+            uploadId: body.uploadId,
+            targetWeekStart: body.targetWeekStart ?? '',
+            dailyQuota: body.dailyQuota,
+          });
+          return;
+        }
+
+        const retryHeader = xhr.getResponseHeader('retry-after');
+        const retrySecs = retryHeader ? Number(retryHeader) : null;
+        reject(
+          new AdminApiError(
+            body?.error ?? `上传食谱图片失败 (${xhr.status})`,
+            xhr.status,
+            body?.retryAfterSeconds ??
+              (retrySecs && Number.isFinite(retrySecs) ? retrySecs : null),
+          ),
+        );
+      };
+
+      xhr.send(form);
+    });
+  }
+
+  const res = await fetch('/api/admin/drafts/upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Admin-Request': '1' },
+    body: form,
+    signal: params.signal,
+  });
+  if (!res.ok) {
+    throw await parseError(res, '上传食谱图片失败');
+  }
+  params.onProgress?.(100);
+  return (await res.json()) as {
+    uploadId: string;
+    targetWeekStart: string;
+    dailyQuota: AdminDraftsListResponse['dailyQuota'];
+  };
+}
+
+export async function parseUploadedMenuImageToDraft(
+  uploadId: string,
+  options?: { asyncAdvice?: boolean },
+): Promise<{
+  draft: MenuDraftResponse;
+  dailyQuota: AdminDraftsListResponse['dailyQuota'];
+  adviceWarning?: string;
+}> {
+  const query = options?.asyncAdvice === false ? '?asyncAdvice=0' : '?asyncAdvice=1';
+  const res = await fetch(
+    `/api/admin/drafts/uploads/${encodeURIComponent(uploadId)}/parse${query}`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'X-Admin-Request': '1',
+      },
+    },
+  );
+  if (!res.ok) {
+    throw await parseError(res, 'AI 识别食谱图失败');
+  }
+  const raw = (await res.json()) as {
+    draft: unknown;
+    dailyQuota: AdminDraftsListResponse['dailyQuota'];
+    adviceWarning?: unknown;
+  };
+  const adviceWarning =
+    typeof raw.adviceWarning === 'string' && raw.adviceWarning.trim().length > 0
+      ? raw.adviceWarning.trim()
+      : undefined;
+  return {
+    draft: MenuDraftResponseSchema.parse(raw.draft),
+    dailyQuota: raw.dailyQuota,
+    ...(adviceWarning ? { adviceWarning } : {}),
+  };
+}
+
 export async function parseMenuImageToDraft(params: {
   blob: Blob;
   filename: string;
   weekStart?: string;
+  asyncAdvice?: boolean;
 }): Promise<{
   draft: MenuDraftResponse;
   dailyQuota: AdminDraftsListResponse['dailyQuota'];
@@ -227,6 +375,9 @@ export async function parseMenuImageToDraft(params: {
   form.append('file', params.blob, params.filename);
   if (params.weekStart) {
     form.append('weekStart', params.weekStart);
+  }
+  if (params.asyncAdvice) {
+    form.append('asyncAdvice', '1');
   }
 
   const res = await fetch('/api/admin/drafts/parse', {

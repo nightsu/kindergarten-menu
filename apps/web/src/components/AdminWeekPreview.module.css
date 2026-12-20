@@ -66,6 +66,16 @@
   color: var(--text-muted);
 }
 
+.adviceFailed {
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid color-mix(in oklab, var(--warning) 42%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--warning) 10%, var(--surface));
+  font-size: var(--text-xs);
+  color: var(--warning);
+  line-height: 1.5;
+}
+
 .mealsGrid {
   display: grid;
   gap: var(--space-3);
@@ -76,7 +86,7 @@
   border-radius: 14px;
   background: var(--surface);
   box-shadow: 0 2px 0 var(--border);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .mealCardHeader {
@@ -86,6 +96,7 @@
   padding: var(--space-2) var(--space-3);
   background: var(--surface-subplate);
   border-bottom: 1px solid var(--border-subtle);
+  border-radius: calc(14px - 1.5px) calc(14px - 1.5px) 0 0;
 }
 
 .mealRowUnserved {

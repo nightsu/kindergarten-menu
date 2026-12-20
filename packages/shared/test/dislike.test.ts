@@ -177,7 +177,7 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
     expect(resYogurt.allergy.hasMatch).toBe(true);
     expect(resYogurt.liked.hasMatch).toBe(false);
 
-    // Dislike overrides liked so a dish is never simultaneously liked and disliked
+    // Conflict: simultaneous liked + dislike preserves BOTH tracks and resolves via conflictResolution (default 'maybe_liked')
     const conflictingDish = {
       name: '菠萝通心粉',
       allergyAlt: null,
@@ -190,12 +190,16 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
         altLikedHits: [],
         altDislikeHits: [],
         altAllergyHits: [],
+        conflictResolution: 'maybe_disliked' as const,
         profileHash,
       },
     };
     const resConflict = matchDietaryProfile(conflictingDish, profile);
     expect(resConflict.dislike.hasMatch).toBe(true);
-    expect(resConflict.liked.hasMatch).toBe(false);
+    expect(resConflict.liked.hasMatch).toBe(true);
+    expect(resConflict.verdict).toBe('maybe_disliked');
+    expect(resConflict.hasAlertMatch).toBe(true);
+    expect(resConflict.hasAnyMatch).toBe(true);
 
     // Stale profileHash: removing '牛奶' from allergyKeywords invalidates old AI flags immediately
     const updatedProfile = {
@@ -344,5 +348,133 @@ describe('Seam 1: DislikeRadar (matchDislikes)', () => {
     expect(profileRes.dislike.hasMatch).toBe(true);
     expect(profileRes.dislike.matchedKeywords).toEqual(['水煮蛋']);
     expect(profileRes.liked.hasMatch).toBe(false);
+    expect(profileRes.verdict).toBe('disliked');
+  });
+
+  it('resolves 5-tier DietaryVerdict for liked+dislike conflicts (maybe_liked vs maybe_disliked vs literal fallback) and allergy veto', () => {
+    const profile = {
+      allergyKeywords: ['牛奶'],
+      dislikeKeywords: ['鹌鹑蛋', '香菜'],
+      likedKeywords: ['红烧肉', '牛肉'],
+    };
+    const profileHash = buildDietaryProfileKey(profile);
+
+    // 1. Separable conflict with fresh AI conflictResolution='maybe_liked' -> does NOT trigger negative alert
+    const quailEggBraisedPork = {
+      name: '鹌鹑蛋红烧肉',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['红烧肉'],
+        dislikeHits: ['鹌鹑蛋'],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        conflictResolution: 'maybe_liked' as const,
+        profileHash,
+      },
+    };
+    const resMaybeLiked = matchDietaryProfile(quailEggBraisedPork, profile);
+    expect(resMaybeLiked.verdict).toBe('maybe_liked');
+    expect(resMaybeLiked.liked.matchedKeywords).toEqual(['红烧肉']);
+    expect(resMaybeLiked.dislike.matchedKeywords).toEqual(['鹌鹑蛋']);
+    expect(resMaybeLiked.hasAlertMatch).toBe(false);
+    expect(resMaybeLiked.hasAnyMatch).toBe(false);
+
+    // 2. Literal fallback (no AI flags yet) defaults liked+dislike conflict to 'maybe_liked'
+    const resLiteralConflict = matchDietaryProfile(
+      { name: '鹌鹑蛋红烧肉', allergyAlt: null, dietaryFlags: null },
+      profile,
+    );
+    expect(resLiteralConflict.verdict).toBe('maybe_liked');
+    expect(resLiteralConflict.liked.matchedKeywords).toEqual(['红烧肉']);
+    expect(resLiteralConflict.dislike.matchedKeywords).toEqual(['鹌鹑蛋']);
+    expect(resLiteralConflict.hasAlertMatch).toBe(false);
+
+    // 3. Inseparable minced conflict with fresh AI conflictResolution='maybe_disliked' -> triggers negative alert
+    const cilantroBeef = {
+      name: '香菜碎拌牛肉',
+      allergyAlt: null,
+      note: null,
+      truncated: false,
+      dietaryFlags: {
+        likedHits: ['牛肉'],
+        dislikeHits: ['香菜'],
+        allergyHits: [],
+        altLikedHits: [],
+        altDislikeHits: [],
+        altAllergyHits: [],
+        conflictResolution: 'maybe_disliked' as const,
+        profileHash,
+      },
+    };
+    const resMaybeDisliked = matchDietaryProfile(cilantroBeef, profile);
+    expect(resMaybeDisliked.verdict).toBe('maybe_disliked');
+    expect(resMaybeDisliked.liked.matchedKeywords).toEqual(['牛肉']);
+    expect(resMaybeDisliked.dislike.matchedKeywords).toEqual(['香菜']);
+    expect(resMaybeDisliked.hasAlertMatch).toBe(true);
+    expect(resMaybeDisliked.hasAnyMatch).toBe(true);
+
+    // 4. Stale profileHash ignores stale conflictResolution and falls back to literal 'maybe_liked'
+    const staleCilantroBeef = {
+      ...cilantroBeef,
+      dietaryFlags: {
+        ...cilantroBeef.dietaryFlags,
+        profileHash: 'stale-hash',
+      },
+    };
+    const resStale = matchDietaryProfile(staleCilantroBeef, profile);
+    expect(resStale.verdict).toBe('maybe_liked');
+
+    // 5. Pure liked, pure disliked, neutral, and allergy red-line veto
+    const resPureLiked = matchDietaryProfile(
+      { name: '红烧肉', allergyAlt: null },
+      profile,
+    );
+    expect(resPureLiked.verdict).toBe('liked');
+    expect(resPureLiked.hasAlertMatch).toBe(false);
+
+    const resPureDisliked = matchDietaryProfile(
+      { name: '卤鹌鹑蛋', allergyAlt: null },
+      profile,
+    );
+    expect(resPureDisliked.verdict).toBe('disliked');
+    expect(resPureDisliked.hasAlertMatch).toBe(true);
+
+    const resNeutral = matchDietaryProfile(
+      { name: '清炒西兰花', allergyAlt: null },
+      profile,
+    );
+    expect(resNeutral.verdict).toBe('neutral');
+    expect(resNeutral.hasAlertMatch).toBe(false);
+
+    const resAllergyVeto = matchDietaryProfile(
+      { name: '牛奶炖牛肉', allergyAlt: null },
+      profile,
+    );
+    expect(resAllergyVeto.verdict).toBe('allergy');
+    expect(resAllergyVeto.liked.hasMatch).toBe(false);
+    expect(resAllergyVeto.liked.matchedKeywords).toEqual([]);
+    expect(resAllergyVeto.hasAlertMatch).toBe(true);
+  });
+
+  it('keeps verdict as liked when dislike matches ONLY in allergyAlt while liked matches main dish name', () => {
+    const profile = {
+      allergyKeywords: [],
+      dislikeKeywords: ['鹌鹑蛋'],
+      likedKeywords: ['红烧肉'],
+    };
+    const res = matchDietaryProfile(
+      { name: '红烧肉', allergyAlt: '清水鹌鹑蛋', dietaryFlags: null },
+      profile,
+    );
+    expect(res.verdict).toBe('liked');
+    expect(res.liked.matchedKeywords).toEqual(['红烧肉']);
+    expect(res.dislike.matchedInName).toBe(false);
+    expect(res.dislike.matchedInAlt).toBe(true);
+    expect(res.dislike.matchedKeywords).toEqual(['鹌鹑蛋']);
+    expect(res.hasAlertMatch).toBe(false);
   });
 });

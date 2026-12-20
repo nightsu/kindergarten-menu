@@ -2,6 +2,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText } from 'ai';
 import { z } from 'zod';
 import {
+  DishConflictResolutionSchema,
   DishDietaryFlagsSchema,
   HomeAdviceSchema,
   MEAL_SLOTS,
@@ -10,6 +11,7 @@ import {
   dayHasServedDishes,
   expandAllergyKeywordsWithDerivatives,
   matchDislikes,
+  type DishConflictResolution,
   type DishDietaryFlags,
   type DishItem,
   type HomeAdvice,
@@ -75,6 +77,7 @@ const DishAlertEntrySchema = z.object({
   altLikedHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
   altDislikeHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
   altAllergyHits: z.array(z.string().trim().min(1).max(36)).max(10).optional().default([]),
+  conflictResolution: DishConflictResolutionSchema.optional(),
 });
 type DishAlertEntry = z.infer<typeof DishAlertEntrySchema>;
 
@@ -99,12 +102,16 @@ function buildSystemPrompt(): string {
     '   - headline 与 shouldEat 中严格禁止推荐这些不爱吃食材或做法。',
     '   - 在 dishAlerts 中结合正反偏好精准区分烹饪做法、形态与同义词别名（如凤梨↔菠萝、番茄↔西红柿、龙眼↔桂圆、基围虾/虾仁↔虾；整颗水煮蛋类双向等价：水煮蛋 ↔ 清水蛋 / 清水鸡蛋 / 清水鹌鹑蛋 / 水煮鸡蛋 / 白煮蛋）：例如家长填「水煮蛋」或「清水蛋」不爱吃、「煎鸡蛋」爱吃时，遇到「清水鸡蛋 / 清水鹌鹑蛋 / 水煮土鸡蛋 / 白煮蛋」须标出对应 dislikeHits（原样填家长标签词）；遇到「番茄煎荷包蛋 / 香煎鸡蛋饼」须标 likedHits: ["煎鸡蛋"]；而「煎鸡蛋 / 荷包蛋 / 蒸水蛋 / 紫菜蛋花汤」绝不误判为水煮蛋/清水蛋。',
     '3. ❤️ 爱吃/偏爱做法（likedKeywords）：',
-    '   - 当日园内正餐命中 allergyKeywords（无安全替代）或 dislikeKeywords（宝宝在园可能没吃好）时，shouldEat 优先从 likedKeywords 中挑选不与当日园内重复、营养互补的安全菜品作为放学加餐或晚餐补蛋白建议。',
+    '   - 当日园内正餐命中 allergyKeywords（无安全替代）或单纯 disliked / maybe_disliked（宝宝在园可能没吃好）时，shouldEat 优先从 likedKeywords 中挑选不与当日园内重复、营养互补的安全菜品作为放学加餐或晚餐补蛋白建议。',
+    '   - 若某道正餐同时命中 likedKeywords 与 dislikeKeywords 且被判为 maybe_liked（例如「鹌鹑蛋红烧肉」，小朋友爱吃主菜红烧肉、可以挑出配菜鹌鹑蛋），不要把这道菜当成“在园没吃好/吃得偏少”，正常按营养互补给晚餐建议即可。',
     '   - 当日园内正餐已有宝宝 likedKeywords 硬菜（在园大概率干饭很香）时，summary 可温和提及，晚餐以清淡时蔬、杂粮与营养查漏补缺为主。',
-    '4. 🏷️ 菜品打标规则（dishAlerts）：',
+    '4. 🏷️ 菜品打标与冲突裁决规则（dishAlerts）：',
     '   - 仅扫描菜名（主菜）与「过敏替代」（填入 altLikedHits / altDislikeHits / altAllergyHits），绝对忽略 [...] 中的园方食疗功效标注（note）。',
     '   - dishAlerts 采用稀疏字典：key 为菜品前方方括号中的唯一标识（如 "2026-12-18:breakfast:2"），仅需输出有命中的菜品；未命中任何标签的菜品无需列出。',
-    '   - 优先级：若某道菜同时命中过敏与爱吃，只保留 allergyHits，严禁同时标 likedHits；若命中不爱吃，也不要同时标 likedHits。',
+    '   - 🚨 过敏最高安全红线：若某道菜同时命中过敏与爱吃，只保留 allergyHits，严禁同时标 likedHits。',
+    '   - ⚖️ 正负偏好冲突裁决（conflictResolution）：若某道未命中过敏的菜品同时命中 likedKeywords 与 dislikeKeywords，必须同时输出 likedHits 与 dislikeHits，并依据儿童进食的物理可分离性与味道浸染程度填写 conflictResolution：',
+    '     • "maybe_liked"：配料成块易于挑出，或爱吃的主菜占主导可带飞进食（例如「鹌鹑蛋红烧肉」「胡萝卜片炒肉」「土豆炖牛腩」）；',
+    '     • "maybe_disliked"：不爱吃的配料被切碎混拌难以挑净，或酱汁/酸甜气味完全浸染整道菜、或做法本身排斥（例如「香菜碎拌牛肉」「菠萝咕咾肉」「芹菜猪肉水饺」）。',
     '5. 每个有菜品的日期在 days 中必须输出完整四字段：',
     '   - headline：单行精炼总结（不超过 36 字，不带前缀标签，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
     '   - summary：今日在园营养速览（1 句话，不超过 120 字，说明在园已覆盖的营养与偏少部分）；',
@@ -413,32 +420,49 @@ function buildStampedDietaryFlags(
     dislikeKeywords,
   );
 
-  // Deterministic safety guard: never stamp ❤️ liked if dish name or tag hits an allergen derivative or dislike
-  const dishHitsForbidden =
+  // Deterministic safety guard: allergy red-line ONLY — never stamp liked if dish hits an allergen or derivative
+  const dishHitsAllergy =
     forbiddenForLiked.length > 0 &&
     matchDislikes({ name: dish.name, allergyAlt: null }, forbiddenForLiked)
       .hasMatch;
 
-  const hasNegative =
-    dishHitsForbidden ||
+  const hasAllergy =
+    dishHitsAllergy ||
     allergyHits.length > 0 ||
-    altAllergyHits.length > 0 ||
-    dislikeHits.length > 0 ||
-    altDislikeHits.length > 0;
-  const likedHits = hasNegative
+    altAllergyHits.length > 0;
+
+  const likedHits = hasAllergy
     ? []
     : filterToAllowedKeywords(
         alert?.likedHits ?? [],
         likedKeywords,
         forbiddenForLiked,
       );
-  const altLikedHits = hasNegative
+  const altLikedHits = hasAllergy
     ? []
     : filterToAllowedKeywords(
         alert?.altLikedHits ?? [],
         likedKeywords,
         forbiddenForLiked,
       );
+
+  // Detect liked+dislike conflict on the main dish (AI hits or literal fallback, never allergyAlt-only dislikes)
+  const hasLikedMatch =
+    !hasAllergy &&
+    (likedHits.length > 0 ||
+      (likedKeywords.length > 0 &&
+        matchDislikes({ name: dish.name, allergyAlt: null }, likedKeywords)
+          .hasMatch));
+  const hasMainDislikeMatch =
+    dislikeHits.length > 0 ||
+    (dislikeKeywords.length > 0 &&
+      matchDislikes({ name: dish.name, allergyAlt: null }, dislikeKeywords)
+        .hasMatch);
+
+  let conflictResolution: DishConflictResolution | undefined;
+  if (!hasAllergy && hasLikedMatch && hasMainDislikeMatch) {
+    conflictResolution = alert?.conflictResolution ?? 'maybe_liked';
+  }
 
   return DishDietaryFlagsSchema.parse({
     likedHits,
@@ -447,6 +471,7 @@ function buildStampedDietaryFlags(
     altLikedHits,
     altDislikeHits,
     altAllergyHits,
+    ...(conflictResolution ? { conflictResolution } : {}),
     profileHash,
   });
 }
@@ -570,10 +595,8 @@ export class OpenAICompatibleHomeAdviceGenerator
       likedKeywords,
     });
 
-    const forbiddenForLiked = [
-      ...expandAllergyKeywordsWithDerivatives(allergyKeywords),
-      ...dislikeKeywords,
-    ];
+    const forbiddenForLiked =
+      expandAllergyKeywordsWithDerivatives(allergyKeywords);
 
     const attachAdvice = (
       byDate: Record<string, HomeAdvice>,

@@ -3,12 +3,9 @@ import {
   Drumstick,
   Egg,
   Fish,
-  Frown,
-  Heart,
   LeafyGreen,
   Milk,
   Pencil,
-  ShieldAlert,
   Soup,
   Sparkles,
   Trash2,
@@ -32,12 +29,14 @@ import {
   type DietaryProfileInput,
   type DishCategory,
   type DishItem,
+  type DraftAdviceStatus,
   type MealSlot,
   type MenuDay,
   type MenuWeek,
 } from '@kabu-menu/shared';
 import { formatShortMonthDay, formatWeekdayCn } from '../lib/url.js';
 import styles from './AdminWeekPreview.module.css';
+import { PreferenceGlyph } from './PreferenceGlyph.js';
 
 const CATEGORY_ICONS: Record<DishCategory, LucideIcon> = {
   staple: Wheat,
@@ -71,6 +70,10 @@ export interface AdminWeekPreviewProps {
   week: MenuWeek;
   /** Optional 3-track dietary profile for rendering preference pills in Admin preview. */
   dietaryProfile?: DietaryProfileInput;
+  /** Optional background AI advice generation status for drafts. */
+  adviceStatus?: DraftAdviceStatus;
+  /** Optional background AI advice error message when `adviceStatus === 'failed'`. */
+  adviceError?: string | null;
   /** Called with updated MenuWeek after a lightweight single-dish edit/delete. */
   onUpdateWeek: (nextWeek: MenuWeek) => Promise<void> | void;
   /** Label describing what happens when the dish dialog confirms (e.g. "保存修改" or "更新预览"). */
@@ -80,6 +83,8 @@ export interface AdminWeekPreviewProps {
 export function AdminWeekPreview({
   week,
   dietaryProfile,
+  adviceStatus,
+  adviceError,
   onUpdateWeek,
   saveDishLabel = '保存修改',
 }: AdminWeekPreviewProps) {
@@ -253,6 +258,16 @@ export function AdminWeekPreview({
             </p>
           </div>
         </div>
+      ) : adviceStatus === 'running' ? (
+        <div className={styles.adviceEmpty} aria-live="polite">
+          <span>✨ AI 正在生成回家营养解读与菜品喜好分析…</span>
+        </div>
+      ) : adviceStatus === 'failed' ? (
+        <div className={styles.adviceFailed} role="alert">
+          <span>
+            {`⚠️ AI 回家营养建议暂未生成（${adviceError || '模型响应超时'}），可点击上方「重算回家建议」补齐`}
+          </span>
+        </div>
       ) : (
         <div className={styles.adviceEmpty}>
           <span>当日尚未生成 AI 回家营养建议</span>
@@ -288,25 +303,13 @@ export function AdminWeekPreview({
                   const dietary = dietaryProfile
                     ? matchDietaryProfile(dish, dietaryProfile)
                     : null;
-                  const showAllergy = Boolean(dietary?.allergy.hasMatch);
-                  const showDislike =
-                    !showAllergy && Boolean(dietary?.dislike.hasMatch);
-                  const showLiked =
-                    !showAllergy &&
-                    !showDislike &&
-                    Boolean(dietary?.liked.hasMatch);
                   const rawAllergyText =
                     dietary?.allergy.matchedKeywords.join('、') ?? '';
-                  const allergyText =
-                    rawAllergyText.length > 10
-                      ? `${rawAllergyText.slice(0, 9)}…`
-                      : rawAllergyText;
                   const dislikeText =
                     dietary?.dislike.matchedKeywords.join('、') ?? '';
-                  const likedText =
-                    dietary?.liked.matchedKeywords.join('、') ?? '';
-                  const hasPreferencePill =
-                    showAllergy || showDislike || showLiked;
+                  const hasPreferencePill = Boolean(
+                    dietary && dietary.verdict !== 'neutral',
+                  );
                   const hasMetaBadges =
                     Boolean(dish.allergyAlt) ||
                     Boolean(dish.note) ||
@@ -318,8 +321,10 @@ export function AdminWeekPreview({
                       !dietary.dislike.matchedInAlt,
                   );
                   const showSafeDislikeSwap = Boolean(
-                    !showAllergy &&
-                      dietary?.dislike.matchedInName &&
+                    dietary &&
+                      (dietary.verdict === 'disliked' ||
+                        dietary.verdict === 'maybe_disliked') &&
+                      dietary.dislike.matchedInName &&
                       dish.allergyAlt &&
                       !dietary.dislike.matchedInAlt &&
                       !dietary.allergy.matchedInAlt,
@@ -347,51 +352,9 @@ export function AdminWeekPreview({
                         <div className={styles.dishText}>
                           <div className={styles.dishNameRow}>
                             <span className={styles.dishName}>{dish.name}</span>
-                            {hasPreferencePill ? (
+                            {hasPreferencePill && dietary ? (
                               <div className={styles.dishAlertPills}>
-                                {showAllergy ? (
-                                  <Badge
-                                    tone="danger"
-                                    size="sm"
-                                    pill
-                                    outline
-                                    icon={
-                                      <ShieldAlert size={11} strokeWidth={1.85} />
-                                    }
-                                    title={`过敏预警：含「${rawAllergyText}」`}
-                                    aria-label={`过敏 · ${rawAllergyText}`}
-                                  >
-                                    {`过敏 · ${allergyText}`}
-                                  </Badge>
-                                ) : showDislike ? (
-                                  <Badge
-                                    tone="warning"
-                                    size="sm"
-                                    pill
-                                    icon={<Frown size={11} strokeWidth={1.85} />}
-                                    title={`不爱吃：命中「${dislikeText}」`}
-                                    aria-label={`不爱吃（${dislikeText}）`}
-                                  >
-                                    不爱吃
-                                  </Badge>
-                                ) : showLiked ? (
-                                  <Badge
-                                    color="rose"
-                                    size="sm"
-                                    pill
-                                    icon={
-                                      <Heart
-                                        size={10}
-                                        strokeWidth={2}
-                                        fill="currentColor"
-                                      />
-                                    }
-                                    title={`宝宝爱吃：命中「${likedText}」`}
-                                    aria-label={`爱吃（${likedText}）`}
-                                  >
-                                    爱吃
-                                  </Badge>
-                                ) : null}
+                                <PreferenceGlyph match={dietary} size="sm" />
                               </div>
                             ) : null}
                           </div>

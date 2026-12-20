@@ -5,7 +5,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert } from '@/components/arc/alert/alert';
 import { Badge } from '@/components/arc/badge/badge';
 import { Button } from '@/components/arc/button/button';
@@ -19,6 +19,7 @@ import {
 } from '@/components/arc/file-dropzone/file-dropzone';
 import { UsageMeter } from '@/components/arc/usage-meter/usage-meter';
 import {
+  MEAL_SLOTS,
   computeDraftWarnings,
   diffDays,
   getMondayOfWeek,
@@ -52,6 +53,13 @@ export interface AdminMenusTabProps {
   dailyQuota: AdminDraftsListResponse['dailyQuota'] | null;
   publishedWeeks: AdminWeekResponse[];
   dietaryProfile?: DietaryProfileInput;
+  onUploadImage?: (params: {
+    blob: Blob;
+    filename: string;
+    onProgress: (percent: number) => void;
+    signal: AbortSignal;
+  }) => Promise<string | null>;
+  onParseUploadedImage?: (uploadId: string) => Promise<MenuDraftResponse | null>;
   onUploadAndParse: (params: {
     blob: Blob;
     filename: string;
@@ -102,12 +110,86 @@ function warningMeta(warning: DraftWarning): {
   }
 }
 
+/**
+ * Merges newly arrived background AI homeAdvice & dietaryFlags from a polled server draft
+ * into a locally-edited draft WITHOUT clobbering any day/dish the admin modified locally.
+ */
+export function mergePolledAdviceIntoLocalDraft(
+  localWeek: MenuWeek,
+  serverWeek: MenuWeek,
+): MenuWeek {
+  let changed = false;
+  const serverDayByDate = new Map(serverWeek.days.map((d) => [d.date, d]));
+
+  const nextDays = localWeek.days.map((localDay) => {
+    const serverDay = serverDayByDate.get(localDay.date);
+    if (!serverDay) {
+      return localDay;
+    }
+
+    // Check whether all dish names & allergyAlts match between local and server for this day
+    let dayDishesUnmodified = true;
+    const nextMeals = { ...localDay.meals };
+    let mealsChanged = false;
+
+    for (const slot of MEAL_SLOTS) {
+      const localList = localDay.meals[slot];
+      const serverList = serverDay.meals[slot];
+      if ((localList?.length ?? 0) !== (serverList?.length ?? 0)) {
+        dayDishesUnmodified = false;
+        continue;
+      }
+      if (!localList || !serverList) {
+        continue;
+      }
+      let slotChanged = false;
+      const mergedList = localList.map((localDish, idx) => {
+        const serverDish = serverList[idx];
+        if (
+          !serverDish ||
+          localDish.name !== serverDish.name ||
+          (localDish.allergyAlt ?? null) !== (serverDish.allergyAlt ?? null)
+        ) {
+          dayDishesUnmodified = false;
+          return localDish;
+        }
+        if (!localDish.dietaryFlags && serverDish.dietaryFlags) {
+          slotChanged = true;
+          return { ...localDish, dietaryFlags: serverDish.dietaryFlags };
+        }
+        return localDish;
+      });
+      if (slotChanged) {
+        nextMeals[slot] = mergedList;
+        mealsChanged = true;
+      }
+    }
+
+    const shouldAdoptAdvice =
+      dayDishesUnmodified && !localDay.homeAdvice && Boolean(serverDay.homeAdvice);
+
+    if (!mealsChanged && !shouldAdoptAdvice) {
+      return localDay;
+    }
+    changed = true;
+    return {
+      ...localDay,
+      meals: mealsChanged ? nextMeals : localDay.meals,
+      homeAdvice: shouldAdoptAdvice ? serverDay.homeAdvice : localDay.homeAdvice,
+    };
+  });
+
+  return changed ? { ...localWeek, days: nextDays } : localWeek;
+}
+
 export function AdminMenusTab({
   serverTime,
   drafts,
   dailyQuota,
   publishedWeeks,
   dietaryProfile,
+  onUploadImage,
+  onParseUploadedImage,
   onUploadAndParse,
   onPublishDraft,
   onDeleteDraft,
@@ -121,10 +203,31 @@ export function AdminMenusTab({
   }, [serverTime]);
 
   const [lastPrep, setLastPrep] = useState<PreparedMenuImage | null>(null);
+  const [ocrStage, setOcrStage] = useState<'idle' | 'parsing'>('idle');
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(
     () => drafts[0]?.id ?? null,
   );
   const [draftEdits, setDraftEdits] = useState<Record<string, MenuWeek>>({});
+
+  // Merge newly polled background AI advice/dietaryFlags into any locally edited drafts safely
+  useEffect(() => {
+    setDraftEdits((prev) => {
+      const keys = Object.keys(prev);
+      if (keys.length === 0) return prev;
+      let anyUpdated = false;
+      const next: Record<string, MenuWeek> = { ...prev };
+      for (const draft of drafts) {
+        const local = prev[draft.id];
+        if (!local) continue;
+        const merged = mergePolledAdviceIntoLocalDraft(local, draft.week);
+        if (merged !== local) {
+          next[draft.id] = merged;
+          anyUpdated = true;
+        }
+      }
+      return anyUpdated ? next : prev;
+    });
+  }, [drafts]);
   const [showDateAdjust, setShowDateAdjust] = useState(false);
   const [pushImmediately, setPushImmediately] = useState(false);
   const [publishingDraft, setPublishingDraft] = useState(false);
@@ -177,16 +280,49 @@ export function AdminMenusTab({
 
   const handleDropzoneUpload = async (
     item: FileDropzoneItem,
-    { onProgress }: { onProgress: (percent: number) => void; signal: AbortSignal },
+    {
+      onProgress,
+      signal,
+    }: { onProgress: (percent: number) => void; signal: AbortSignal },
   ): Promise<void> => {
     if (!item.file) {
       throw new Error('未读取到图片文件');
     }
-    onProgress(15);
+    onProgress(10);
     const prepared = await prepareMenuImageForUpload(item.file);
     setLastPrep(prepared);
-    onProgress(40);
 
+    if (onUploadImage && onParseUploadedImage) {
+      onProgress(20);
+      const uploadId = await onUploadImage({
+        blob: prepared.blob,
+        filename: prepared.filename,
+        signal,
+        onProgress: (pct) => {
+          onProgress(20 + Math.round(pct * 0.8));
+        },
+      });
+      if (!uploadId) {
+        throw new Error('图片上传未完成，请查看上方提示后重试');
+      }
+      onProgress(100);
+
+      // FileDropzone resolves to "Uploaded ✓" immediately; kick off Vision OCR in its own stage card
+      setOcrStage('parsing');
+      void onParseUploadedImage(uploadId)
+        .then((created) => {
+          if (created) {
+            setSelectedDraftId(created.id);
+            setShowDateAdjust(false);
+          }
+        })
+        .finally(() => {
+          setOcrStage('idle');
+        });
+      return;
+    }
+
+    onProgress(40);
     const created = await onUploadAndParse({
       blob: prepared.blob,
       filename: prepared.filename,
@@ -317,6 +453,12 @@ export function AdminMenusTab({
           note="识别约需 10–25 秒，完成后在下方预览确认即可发布"
           onUpload={handleDropzoneUpload}
         />
+
+        {ocrStage === 'parsing' ? (
+          <div className={styles.stageCard} role="status" aria-live="polite">
+            <span>🔍 原图已上传，AI 正在识别五餐食谱文字…（约需 8–15 秒）</span>
+          </div>
+        ) : null}
 
         {lastPrep ? (
           <p className={styles.prepNote}>
@@ -511,6 +653,8 @@ export function AdminMenusTab({
             key={`${activeDraft.id}-${activeDraftWeek.weekStart}`}
             week={activeDraftWeek}
             dietaryProfile={dietaryProfile}
+            adviceStatus={activeDraft.adviceStatus}
+            adviceError={activeDraft.adviceError}
             saveDishLabel="更新预览"
             onUpdateWeek={(nextWeek) => {
               setDraftEdits((prev) => ({
