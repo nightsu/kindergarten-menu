@@ -1977,4 +1977,162 @@ describe('Seam 2: HomeAdviceGenerator, Step 2 draft enrichment & POST /api/admin
     expect(retriedRes.retried).toBe(true);
     expect(retriedRes.week.days[0]?.homeAdvice?.headline).toBe('宜补清炒时蔬');
   });
+
+  it('rejects and retries when AI shifts tomorrowPreview to D+1 dishes or weekend prose', async () => {
+    const multiDayWeek: MenuWeek = {
+      schemaVersion: 1,
+      weekStart: '2026-12-21',
+      weekEnd: '2026-12-25',
+      headerDateText: '2026. 12. 21-2026. 12. 25',
+      schoolName: null,
+      days: [
+        {
+          date: '2026-12-22',
+          weekday: 2,
+          meals: {
+            breakfast: [
+              { name: '酱肉粉丝咚咚包', allergyAlt: null, note: null, truncated: false },
+              { name: '水煮鹌鹑蛋', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: [
+              { name: '鹌鹑蛋红烧肉', allergyAlt: null, note: null, truncated: false },
+            ],
+            afternoon_snack: null,
+            dinner: [
+              { name: '鲜肉水饺', allergyAlt: null, note: null, truncated: false },
+            ],
+          },
+        },
+        {
+          date: '2026-12-23',
+          weekday: 3,
+          meals: {
+            breakfast: [
+              { name: '三鲜肉丝蝴蝶面', allergyAlt: null, note: null, truncated: false },
+              { name: '清水鸡蛋', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: [
+              { name: '香酥鳕鱼排', allergyAlt: null, note: null, truncated: false },
+            ],
+            afternoon_snack: null,
+            dinner: [
+              { name: '黑椒牛柳螺旋面', allergyAlt: null, note: null, truncated: false },
+              { name: '薯条', allergyAlt: null, note: null, truncated: false },
+            ],
+          },
+        },
+        {
+          date: '2026-12-25',
+          weekday: 5,
+          meals: {
+            breakfast: [
+              { name: '嫩牛肉米粉', allergyAlt: null, note: null, truncated: false },
+            ],
+            morning_snack: null,
+            lunch: [
+              { name: '快乐火锅宴', allergyAlt: null, note: null, truncated: false },
+            ],
+            afternoon_snack: null,
+            dinner: null,
+          },
+        },
+      ],
+    };
+
+    const capturedPrompts: string[] = [];
+    let attempt = 0;
+    const gen = new OpenAICompatibleHomeAdviceGenerator(
+      {
+        primary: {
+          providerName: 'test',
+          apiKey: 'k',
+          baseUrl: 'http://localhost',
+          model: 'test-model',
+        },
+        fallback: null,
+      },
+      async (req) => {
+        capturedPrompts.push(req.userPrompt);
+        attempt += 1;
+        if (attempt === 1) {
+          // Simulates the real off-by-one bug: Tuesday describes Wednesday's dishes, Friday describes weekend
+          return JSON.stringify({
+            days: {
+              '2026-12-22': {
+                headline: '补水产与绿叶菜 · 晚餐减主食',
+                summary: '今日在园以猪肉和面点为主。',
+                tomorrowPreview:
+                  '早餐有爱吃的蝴蝶面，晚餐牛肉螺旋面爱吃，全天面食薯条偏多，明晚减主食',
+                shouldEat: ['清蒸鲈鱼', '蒜蓉西兰花'],
+                avoidOrLess: ['晚餐少吃面食'],
+              },
+              '2026-12-23': {
+                headline: '宜清淡绿叶菜 · 晚餐少面食',
+                summary: '今日有鳕鱼排和牛柳螺旋面。',
+                tomorrowPreview:
+                  '早餐有爱吃的蝴蝶面，晚餐牛柳螺旋面和薯条偏多，明晚减主食',
+                shouldEat: ['清炒油菜'],
+                avoidOrLess: ['少吃油炸薯条'],
+              },
+              '2026-12-25': {
+                headline: '补水产绿叶菜 · 晚餐少主食',
+                summary: '今日有牛肉米粉与火锅。',
+                tomorrowPreview: '周末在家清淡三餐，多补绿叶菜和水产，少主食',
+                shouldEat: ['清蒸鱼'],
+                avoidOrLess: ['晚餐少吃主食'],
+              },
+            },
+            dishAlerts: {},
+          });
+        }
+
+        // Second attempt fixes each day's tomorrowPreview to describe that day's own dishes
+        return JSON.stringify({
+          days: {
+            '2026-12-22': {
+              headline: '补水产与绿叶菜 · 晚餐减主食',
+              summary: '今日在园以猪肉和面点为主。',
+              tomorrowPreview:
+                '早餐鹌鹑蛋可能挑食，午餐有爱吃的红烧肉，全天包子水饺偏多，明晚减主食',
+              shouldEat: ['清蒸鲈鱼', '蒜蓉西兰花'],
+              avoidOrLess: ['晚餐少吃面食'],
+            },
+            '2026-12-23': {
+              headline: '宜清淡绿叶菜 · 晚餐少面食',
+              summary: '今日有鳕鱼排和牛柳螺旋面。',
+              tomorrowPreview:
+                '早餐有爱吃的蝴蝶面，晚餐牛柳螺旋面和薯条偏多，明晚减主食',
+              shouldEat: ['清炒油菜'],
+              avoidOrLess: ['少吃油炸薯条'],
+            },
+            '2026-12-25': {
+              headline: '补水产绿叶菜 · 晚餐少主食',
+              summary: '今日有牛肉米粉与火锅。',
+              tomorrowPreview:
+                '早餐有爱吃的嫩牛肉米粉，午餐快乐火锅宴，明晚清淡少主食',
+              shouldEat: ['清蒸鱼'],
+              avoidOrLess: ['晚餐少吃主食'],
+            },
+          },
+          dishAlerts: {},
+        });
+      },
+    );
+
+    const res = await gen.populateWeekAdvice({
+      week: multiDayWeek,
+      dislikeKeywords: ['鹌鹑蛋'],
+      likedKeywords: ['红烧肉', '面条', '牛肉'],
+    });
+
+    expect(res.retried).toBe(true);
+    expect(attempt).toBe(2);
+    expect(capturedPrompts[1]).toContain('tomorrowPreview 出现跨天错位');
+    expect(capturedPrompts[1]).toContain('2026-12-22');
+    expect(capturedPrompts[1]).toContain('2026-12-25');
+    expect(res.week.days[0]?.homeAdvice?.tomorrowPreview).toContain('红烧肉');
+    expect(res.week.days[2]?.homeAdvice?.tomorrowPreview).toContain('嫩牛肉米粉');
+  });
 });

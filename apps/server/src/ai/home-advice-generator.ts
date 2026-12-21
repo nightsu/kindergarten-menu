@@ -184,7 +184,7 @@ function buildSystemPrompt(): string {
     '5. 每个有菜品的日期在 days 中必须输出完整五字段（所有文本字段禁止包含任何 emoji 表情符号、颜文字或“干饭开心日 / 干饭人 / 冲鸭”等网络口号）：',
     '   - headline：单行精炼总结（不超过 36 字，不带前缀标签与 emoji，例如“宜补清蒸鱼虾与绿叶菜 · 晚餐少吃红烧猪肉”）；',
     '   - summary：今日在园营养速览（1 句话，不超过 120 字，说明在园已覆盖的营养与偏少部分）；',
-    '   - tomorrowPreview：家长视角的前一晚锁屏预告副标题（单行纯文本，不超过 55 字，最多 72 字；用自然温和的口吻概括明天看点：优先点出小朋友爱吃的正餐硬菜、可能挑食没吃饱的正餐、以及全天碳水/主食偏多或肉菜充足等结构观察，例如“午餐有小满爱吃的板栗烧鸡块，全天粥包糕饭碳水偏多，明晚少做主食”）；',
+    '   - tomorrowPreview：家长视角的前一晚锁屏预告副标题（单行纯文本，不超过 55 字，最多 72 字；供系统在前一晚 20:00 推送该日食谱预告时使用，因此 days[D].tomorrowPreview **必须严格概括日期 D 当天本身的菜品看点，严禁跨天写次日 D+1 或周末的食谱**。例如：days["2026-12-22"].tomorrowPreview 只能写 12/22 周二当天的菜，绝不能写 12/23 周三的菜；周五的 tomorrowPreview 也必须写周五当天的菜，绝不能写“周末在家……”；内容优先点出当天小朋友爱吃的正餐硬菜、可能挑食没吃饱的正餐、以及当天全天碳水/主食偏多或肉菜充足等结构观察，例如“午餐有小满爱吃的板栗烧鸡块，全天粥包糕饭碳水偏多，明晚少做主食”）；',
     '   - shouldEat：回家建议补充数组（2-3 条，每条不超过 60 字，包含 1-2 个晚餐菜品思路和 1 个放学加餐建议）；',
     '   - avoidOrLess：今晚尽量少吃/避重数组（1-3 条，每条不超过 60 字，基于当日园内已吃食材提醒避重或控油糖）。',
     '6. 若输入提供了「小朋友昵称」，可在 tomorrowPreview 或 summary 中自然称呼（不必每句硬塞）；未提供时仅使用“小朋友”“宝宝”等中性称呼，绝不编造未提供的真实姓名或幼儿园名称。',
@@ -288,7 +288,7 @@ function buildUserPrompt(
     '本周在园食谱（每道菜前方的 [YYYY-MM-DD:slot:index] 为 dishAlerts 使用的唯一 key）：',
     menuSummary,
     '',
-    `输出 json 结构示例（days 的 key 必须严格对应上述全部 ${servedDays.length} 个日期：${servedDays.map((d) => d.date).join(', ')}；dishAlerts 仅需列出语义命中爱吃/不爱吃/过敏的菜品 key）：`,
+    `输出 json 结构示例（days 的 key 必须严格对应上述全部 ${servedDays.length} 个日期：${servedDays.map((d) => d.date).join(', ')}；特别注意：每个日期 key 下的 tomorrowPreview 必须严格概括该 key 对应日期当天的菜品看点，切勿错写成次日 D+1 或周末；dishAlerts 仅需列出语义命中爱吃/不爱吃/过敏的菜品 key）：`,
     exampleJson,
   ];
 
@@ -418,9 +418,108 @@ function isMaxTokensLimitError(err: unknown): boolean {
   );
 }
 
+function collectDayDishTokens(day: MenuDay): Set<string> {
+  const tokens = new Set<string>();
+  for (const slot of MEAL_SLOTS) {
+    const dishes = day.meals[slot];
+    if (!dishes) {
+      continue;
+    }
+    for (const dish of dishes) {
+      const name = dish.name.trim();
+      if (name.length >= 2) {
+        tokens.add(name);
+      }
+      if (name.length >= 4) {
+        tokens.add(name.slice(-3));
+        tokens.add(name.slice(-2));
+      } else if (name.length === 3) {
+        tokens.add(name.slice(-2));
+      }
+    }
+  }
+  return tokens;
+}
+
+function dayHasSubstring(day: MenuDay, token: string): boolean {
+  for (const slot of MEAL_SLOTS) {
+    const dishes = day.meals[slot];
+    if (!dishes) {
+      continue;
+    }
+    for (const dish of dishes) {
+      if (dish.name.includes(token)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const WEEKEND_PREVIEW_RE = /^周末|周末(?:在家|三餐|清淡|补|多|少|可|饮食)/;
+
+function detectShiftedTomorrowPreviewViolations(
+  servedDays: readonly MenuDay[],
+  byDate: Record<string, HomeAdvice>,
+): string[] {
+  const violations: string[] = [];
+
+  for (let i = 0; i < servedDays.length; i += 1) {
+    const day = servedDays[i]!;
+    const preview = byDate[day.date]?.tomorrowPreview;
+    if (!preview) {
+      continue;
+    }
+
+    if (day.weekday <= 5 && WEEKEND_PREVIEW_RE.test(preview)) {
+      violations.push(
+        `${day.date}（周${['一', '二', '三', '四', '五', '六', '日'][day.weekday - 1]}）的 tomorrowPreview 误写成了周末建议，必须改为概括 ${day.date} 当天在园食谱的看点`,
+      );
+      continue;
+    }
+
+    const nextDay = servedDays[i + 1];
+    if (!nextDay) {
+      continue;
+    }
+
+    const ownTokens = collectDayDishTokens(day);
+    let ownHit = false;
+    for (const token of ownTokens) {
+      if (preview.includes(token)) {
+        ownHit = true;
+        break;
+      }
+    }
+    if (ownHit) {
+      continue;
+    }
+
+    const nextTokens = collectDayDishTokens(nextDay);
+    const leakedNextTokens: string[] = [];
+    for (const token of nextTokens) {
+      if (
+        token.length >= 2 &&
+        preview.includes(token) &&
+        !dayHasSubstring(day, token)
+      ) {
+        leakedNextTokens.push(token);
+      }
+    }
+
+    if (leakedNextTokens.length > 0) {
+      violations.push(
+        `${day.date} 的 tomorrowPreview 误写了次日 ${nextDay.date} 的菜品（${leakedNextTokens.slice(0, 3).join('、')}），请改为概括 ${day.date} 当天本身的菜品看点`,
+      );
+    }
+  }
+
+  return violations;
+}
+
 function parseAndValidateAdvice(
   rawText: string,
-  servedDates: readonly string[],
+  servedDays: readonly MenuDay[],
   allergyKeywords: readonly string[],
   dislikeKeywords: readonly string[],
   likedKeywords: readonly string[],
@@ -431,6 +530,7 @@ function parseAndValidateAdvice(
       dishAlerts: Record<string, DishAlertEntry>;
     }
   | { ok: false; feedback: string } {
+  const servedDates = servedDays.map((d) => d.date);
   const cleaned = stripMarkdownFences(rawText);
   if (!cleaned) {
     return {
@@ -525,6 +625,17 @@ function parseAndValidateAdvice(
     return {
       ok: false,
       feedback: `缺少以下日期的回家建议：${missing.join(', ')}`,
+    };
+  }
+
+  const shiftedPreviewViolations = detectShiftedTomorrowPreviewViolations(
+    servedDays,
+    byDate,
+  );
+  if (shiftedPreviewViolations.length > 0) {
+    return {
+      ok: false,
+      feedback: `tomorrowPreview 出现跨天错位（days[D].tomorrowPreview 必须严格概括日期 D 当天本身的菜品，严禁写次日 D+1 或周末）：${shiftedPreviewViolations.slice(0, 4).join('；')}`,
     };
   }
 
@@ -910,7 +1021,7 @@ export class OpenAICompatibleHomeAdviceGenerator
       });
       const validated = parseAndValidateAdvice(
         rawText,
-        servedDays.map((d) => d.date),
+        servedDays,
         allergyKeywords,
         dislikeKeywords,
         likedKeywords,
