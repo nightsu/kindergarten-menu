@@ -1,4 +1,4 @@
-/* Global LEGO × shadcn Warm Cream design tokens & tactile motion system */
+/* Global LEGO × shadcn Studio Gray design tokens & tactile motion system */
 :root {
   color-scheme: light;
 
@@ -19,18 +19,18 @@
   --leading-body: 1.45;
   --menu-dish-size: 0.875rem;
 
-  /* Warm Cream Paper Surfaces & Ink */
-  --background: #f3efe6;
+  /* Studio Neutral Baseplate Surfaces & Ink */
+  --background: #f5f6f8;
   --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-subplate: #faf8f3;
-  --surface-muted: #eae4d8;
-  --border: #e5dfd3;
-  --border-subtle: #ede8dd;
-  --border-strong: #cfc6b6;
-  --foreground: #1b1a18;
-  --text-secondary: #665f54;
-  --text-muted: #847c6f;
+  --surface-subplate: #f8f9fb;
+  --surface-muted: #eef0f4;
+  --border: #e2e5ec;
+  --border-subtle: #ebedf2;
+  --border-strong: #c5cbd6;
+  --foreground: #14171f;
+  --text-secondary: #525969;
+  --text-muted: #767f91;
 
   /* LEGO Brick Palette */
   --brick-orange: #f48120;
@@ -68,12 +68,12 @@
   --control-on: var(--brick-orange);
   --control-on-edge: var(--brick-orange-edge);
   --control-glyph: #ffffff;
-  --control-track: #d9d1c2;
-  --control-track-hover: #ccc2b0;
+  --control-track: #cfd5e0;
+  --control-track-hover: #bec6d4;
   --control-thumb: #ffffff;
-  --control-thumb-shadow: 0 1px 0 rgba(0, 0, 0, 0.16), 0 2px 4px rgba(0, 0, 0, 0.1);
+  --control-thumb-shadow: 0 1px 0 rgba(15, 23, 42, 0.14), 0 2px 4px rgba(15, 23, 42, 0.08);
 
-  /* Categorical & Status Tones (high-contrast AA on warm cream) */
+  /* Categorical & Status Tones (high-contrast AA on studio gray) */
   --tone-amber: #c77700;
   --tone-rose: #d93c30;
   --tone-sky: #1e73d8;
@@ -116,10 +116,10 @@
   --brick-shadow-mix: 30%;
   --brick-border-mix: 32%;
   --neutral-offset-shadow: color-mix(in oklab, var(--border-strong) 52%, var(--background));
-  --brick-shadow-ambient: rgba(92, 76, 52, 0.06);
+  --brick-shadow-ambient: rgba(15, 23, 42, 0.06);
   --shadow-resting: 2px 2px 0 var(--neutral-offset-shadow);
-  --shadow-raised: 3.5px 3.5px 0 var(--neutral-offset-shadow), 0 8px 20px rgba(64, 52, 34, 0.08);
-  --shadow-floating: 4px 4px 0 var(--neutral-offset-shadow), 0 18px 44px rgba(42, 34, 22, 0.16);
+  --shadow-raised: 3.5px 3.5px 0 var(--neutral-offset-shadow), 0 8px 20px rgba(15, 23, 42, 0.07);
+  --shadow-floating: 4px 4px 0 var(--neutral-offset-shadow), 0 18px 44px rgba(15, 23, 42, 0.14);
 
   /* Tactile LEGO Motion Tokens (compositor-friendly, < 300ms) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -244,12 +244,7 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--background) 85%, var(--surface)) 0%,
-    var(--background) 38%,
-    var(--background) 100%
-  );
+  background: var(--background);
   color: var(--foreground);
   -webkit-font-smoothing: antialiased;
 }
