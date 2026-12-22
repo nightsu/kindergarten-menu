@@ -13,7 +13,10 @@ import {
   AdminMenusTab,
   mergePolledAdviceIntoLocalDraft,
 } from '../src/components/AdminMenusTab.js';
-import { AdminSystemTab } from '../src/components/AdminSystemTab.js';
+import {
+  AdminSystemTab,
+  PushDeliveryLogList,
+} from '../src/components/AdminSystemTab.js';
 import {
   Tabs,
   TabsContent,
@@ -267,7 +270,18 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     expect(html).not.toContain('家庭免密分享链接');
   });
 
-  it('renders AdminSystemTab with push schedules, channel logs, site settings, and family share link without dietary inputs', () => {
+  it('renders AdminSystemTab with push schedules, log modal trigger, site settings, and family share link without dietary inputs', () => {
+    const sampleLogs = [
+      {
+        id: 1,
+        targetDate: '2026-12-18',
+        channel: 'bark' as const,
+        triggerType: 'morning_today' as const,
+        status: 'sent' as const,
+        detail: 'sent 1 device',
+        sentAt: '2026-12-18T01:00:00.000Z',
+      },
+    ];
     const html = renderToString(
       <AdminSystemTab
         siteSettings={{
@@ -278,17 +292,7 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
         }}
         pushSettings={SAMPLE_PUSH_SETTINGS}
         channelStatus={SAMPLE_CHANNEL_STATUS}
-        recentLogs={[
-          {
-            id: 1,
-            targetDate: '2026-12-18',
-            channel: 'bark',
-            triggerType: 'morning_today',
-            status: 'sent',
-            detail: 'sent 1 device',
-            sentAt: '2026-12-18T01:00:00.000Z',
-          },
-        ]}
+        recentLogs={sampleLogs}
         familyPassEnabled
         familyShareUrl="https://kabu-menu.ethan-snacks.top/?k=demo"
         testing={false}
@@ -304,7 +308,8 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     expect(html).toContain('data-brick-plate-header="true"');
     expect(html).toContain('前一晚明日食谱预告');
     expect(html).toContain('当日在园食谱与放学备餐建议');
-    expect(html).toContain('当日食谱与备餐建议');
+    expect(html).toContain('推送记录 (1)');
+    expect(html).not.toContain('sent 1 device');
     expect(html).toContain('当日推送时间');
     expect(html).toContain('站点基础设置');
     expect(html).toContain('站点标题');
@@ -318,6 +323,14 @@ describe('3-Tab Admin Console (AdminMenusTab, AdminDietaryTab & AdminSystemTab)'
     expect(html).not.toContain('WxPusher');
     expect(html).not.toContain('❤️ 爱吃 / 偏爱做法');
     expect(html).not.toContain('🚨 过敏食材（安全红线）');
+
+    const logListHtml = renderToString(
+      <PushDeliveryLogList recentLogs={sampleLogs} />,
+    );
+    expect(logListHtml).toContain('2026-12-18');
+    expect(logListHtml).toContain('当日食谱与备餐建议');
+    expect(logListHtml).toContain('sent 1 device');
+    expect(logListHtml).toContain('已发送');
   });
 
   it('marks force-mounted menus and system tabpanels as hidden and inactive when dietary tab is active', () => {

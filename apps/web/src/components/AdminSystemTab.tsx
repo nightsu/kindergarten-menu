@@ -1,10 +1,11 @@
-import { BellRing, Link2, Send } from 'lucide-react';
+import { BellRing, History, Link2, Send } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ActionButton } from '@/components/ui/action-button';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { NumberField } from '@/components/ui/number-field';
@@ -45,6 +46,46 @@ const TRIGGER_LABELS: Record<PushDeliveryLogEntry['triggerType'], string> = {
 const CHANNEL_LABELS: Record<PushDeliveryLogEntry['channel'], string> = {
   bark: 'Bark (iPhone)',
 };
+
+export function PushDeliveryLogList({
+  recentLogs,
+}: {
+  recentLogs: PushDeliveryLogEntry[];
+}) {
+  if (recentLogs.length === 0) {
+    return (
+      <EmptyState
+        icon={<BellRing size={22} strokeWidth={1.75} />}
+        title="暂无推送记录"
+        description="点击「发送测试推送」，即可验证 iPhone 锁屏通知是否畅通。"
+      />
+    );
+  }
+
+  return (
+    <ul className={styles.logList}>
+      {recentLogs.map((log) => (
+        <li key={log.id} className={styles.logItem}>
+          <div className={styles.logCopy}>
+            <div className={styles.logMeta}>
+              <span className={styles.mono}>{log.targetDate}</span>
+              <Badge size="sm" tone="neutral">
+                {CHANNEL_LABELS[log.channel]}
+              </Badge>
+              <span>{TRIGGER_LABELS[log.triggerType]}</span>
+            </div>
+            {log.detail ? (
+              <p className={styles.logDetail}>{log.detail}</p>
+            ) : null}
+          </div>
+          <Badge tone={log.status === 'sent' ? 'success' : 'danger'} pill>
+            {log.status === 'sent' ? '已发送' : '失败'}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function AdminSystemTab({
   siteSettings,
@@ -345,21 +386,45 @@ export function AdminSystemTab({
         aria-labelledby="push-status-heading"
         bodyClassName={styles.cardBody}
         header={
-          <div className={styles.plateHeadRow}>
-            <span
-              className={[styles.plateIconChip, styles.plateIconGreen].join(' ')}
-              aria-hidden="true"
-            >
-              <BellRing size={15} strokeWidth={2} />
-            </span>
-            <h2 id="push-status-heading" className={styles.plateTitle}>
-              通道就绪状态与最近推送记录
-            </h2>
+          <div className={styles.plateHeadBetween}>
+            <div className={styles.plateHeadRow}>
+              <span
+                className={[styles.plateIconChip, styles.plateIconGreen].join(' ')}
+                aria-hidden="true"
+              >
+                <BellRing size={15} strokeWidth={2} />
+              </span>
+              <h2 id="push-status-heading" className={styles.plateTitle}>
+                通道就绪状态
+              </h2>
+            </div>
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button type="button" variant="secondary" size="sm">
+                  <History
+                    size={14}
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                    className={styles.buttonIcon}
+                  />
+                  {recentLogs.length > 0
+                    ? `推送记录 (${recentLogs.length})`
+                    : '推送记录'}
+                </Button>
+              </DialogTrigger>
+              <DialogContent
+                title="最近推送记录"
+                description="保留最近 10 条投递记录"
+                className={styles.logDialog}
+              >
+                <PushDeliveryLogList recentLogs={recentLogs} />
+              </DialogContent>
+            </Dialog>
           </div>
         }
       >
         <p className={styles.sectionDesc}>
-          通道凭据从服务器 .env 读取并脱敏展示，保留最近 10 条投递记录
+          通道凭据从服务器 .env 读取并脱敏展示
         </p>
 
         <div className={styles.channelGrid}>
@@ -384,39 +449,6 @@ export function AdminSystemTab({
             )}
           </div>
         </div>
-
-        {recentLogs.length === 0 ? (
-          <EmptyState
-            icon={<BellRing size={22} strokeWidth={1.75} />}
-            title="暂无推送记录"
-            description="点击上方的「发送测试推送」，即可验证 iPhone 锁屏通知是否畅通。"
-          />
-        ) : (
-          <ul className={styles.logList}>
-            {recentLogs.map((log) => (
-              <li key={log.id} className={styles.logItem}>
-                <div>
-                  <div className={styles.logMeta}>
-                    <span className={styles.mono}>{log.targetDate}</span>
-                    <Badge size="sm" tone="neutral">
-                      {CHANNEL_LABELS[log.channel]}
-                    </Badge>
-                    <span>{TRIGGER_LABELS[log.triggerType]}</span>
-                  </div>
-                  {log.detail ? (
-                    <p className={styles.logDetail}>{log.detail}</p>
-                  ) : null}
-                </div>
-                <Badge
-                  tone={log.status === 'sent' ? 'success' : 'danger'}
-                  pill
-                >
-                  {log.status === 'sent' ? '已发送' : '失败'}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        )}
       </BrickCard>
 
       {/* Card 3: Site Basic Settings */}

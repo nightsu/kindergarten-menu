@@ -27,6 +27,15 @@
   opacity: 0.9;
 }
 
+.plateHeadBetween {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+
 .plateHeadRow {
   display: flex;
   align-items: center;
@@ -236,6 +245,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.logDialog {
+  width: min(100%, 38rem);
+}
+
 .logList {
   list-style: none;
   margin: 0;
@@ -258,6 +271,11 @@
 
 .logItem + .logItem {
   border-top: 1px solid var(--border-subtle);
+}
+
+.logCopy {
+  min-width: 0;
+  flex: 1 1 200px;
 }
 
 .logMeta {
