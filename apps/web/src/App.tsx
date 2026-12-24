@@ -23,6 +23,7 @@ import {
   resolveDayHomeGuide,
   resolveTargetView,
   type ComplianceConfig,
+  type DietaryProfileInput,
   type MenuDay,
   type PublicBootstrapResponse,
   type PublicWeekResponse,
@@ -97,6 +98,30 @@ export function reconcileWeeksCacheWithBootstrap(
   return { nextCache, staleWeekStarts };
 }
 
+/**
+ * Resolves the `HomeAdviceBar` target strictly from the currently selected
+ * `MenuDay` so the advice card always stays in sync with the active calendar day.
+ */
+export function resolveSelectedDayHomeAdviceTarget(
+  currentDay: MenuDay | null,
+  todayDate: string,
+  dietaryProfile: DietaryProfileInput,
+): HomeAdviceTarget | null {
+  if (!currentDay) {
+    return null;
+  }
+  const dayGuide = resolveDayHomeGuide(currentDay, dietaryProfile);
+  if (!dayGuide) {
+    return null;
+  }
+  return {
+    date: currentDay.date,
+    weekday: currentDay.weekday,
+    isTonightMode: currentDay.date === todayDate,
+    guide: dayGuide,
+  };
+}
+
 function PublicMenuView() {
   const { theme, setTheme } = useAppTheme();
   const [bootstrap, setBootstrap] = useState<PublicBootstrapResponse | null>(
@@ -121,8 +146,6 @@ function PublicMenuView() {
   const [weekError, setWeekError] = useState<string | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [adviceDialogOpen, setAdviceDialogOpen] = useState(false);
-  const [todayWeekPreloading, setTodayWeekPreloading] = useState(false);
-  const [todayWeekPreloadFailed, setTodayWeekPreloadFailed] = useState(false);
   const isManualRef = useRef(false);
   const lastBootstrapAtRef = useRef(0);
   const selectedWeekStartRef = useRef<string | null>(null);
@@ -337,12 +360,10 @@ function PublicMenuView() {
   useEffect(() => {
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        setTodayWeekPreloadFailed(false);
         void refreshBootstrapSilently({ force: true });
       }
     };
     const onPageShow = () => {
-      setTodayWeekPreloadFailed(false);
       void refreshBootstrapSilently({ force: true });
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -398,47 +419,6 @@ function PublicMenuView() {
     weeksCache,
   ]);
 
-  // Preload today's week silently when after 16:00 target switched to next week (e.g. Friday after 16:00 -> next Monday)
-  useEffect(() => {
-    if (!resolution?.todayPublished) {
-      setTodayWeekPreloading(false);
-      return;
-    }
-    const todayMonday = getMondayOfWeek(resolution.todayDate);
-    if (weeksCache[todayMonday]) {
-      setTodayWeekPreloading(false);
-      return;
-    }
-    if (todayWeekPreloadFailed) {
-      return;
-    }
-    let cancelled = false;
-    setTodayWeekPreloading(true);
-    void fetchPublicWeek(todayMonday)
-      .then((res) => {
-        if (!cancelled) {
-          setWeeksCache((prev) =>
-            prev[todayMonday] ? prev : { ...prev, [todayMonday]: res },
-          );
-          setTodayWeekPreloading(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTodayWeekPreloading(false);
-          setTodayWeekPreloadFailed(true);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    resolution?.todayPublished,
-    resolution?.todayDate,
-    weeksCache,
-    todayWeekPreloadFailed,
-  ]);
-
   const currentWeekRes = selectedWeekStart
     ? (weeksCache[selectedWeekStart] ?? null)
     : null;
@@ -456,20 +436,6 @@ function PublicMenuView() {
     }
     return days[0] ?? null;
   }, [currentWeekRes, selectedDate]);
-
-  const todayMenuDay: MenuDay | null = useMemo(() => {
-    if (!resolution?.todayPublished) {
-      return null;
-    }
-    const todayMonday = getMondayOfWeek(resolution.todayDate);
-    const todayWeek = weeksCache[todayMonday];
-    if (!todayWeek) {
-      return null;
-    }
-    return (
-      todayWeek.week.days.find((d) => d.date === resolution.todayDate) ?? null
-    );
-  }, [resolution?.todayPublished, resolution?.todayDate, weeksCache]);
 
   const currentWeekIndex = useMemo(() => {
     if (!bootstrap || !selectedWeekStart) {
@@ -592,51 +558,15 @@ function PublicMenuView() {
       ? (bootstrap.availableWeeks[currentWeekIndex + 1] ?? null)
       : null;
 
-  const awaitingTonightPreload =
-    isViewingDefaultTarget &&
-    resolution.reason !== 'today' &&
-    resolution.todayPublished &&
-    !todayMenuDay &&
-    todayWeekPreloading;
-
-  const homeAdviceTarget: HomeAdviceTarget | null = (() => {
-    if (awaitingTonightPreload) {
-      return null;
-    }
-    const dietaryProfile = {
+  const homeAdviceTarget = resolveSelectedDayHomeAdviceTarget(
+    currentDay,
+    resolution.todayDate,
+    {
       likedKeywords: bootstrap.settings.likedKeywords,
       allergyKeywords: bootstrap.settings.allergyKeywords,
       dislikeKeywords: bootstrap.settings.dislikeKeywords,
-    };
-    if (
-      isViewingDefaultTarget &&
-      resolution.reason !== 'today' &&
-      todayMenuDay
-    ) {
-      const todayGuide = resolveDayHomeGuide(todayMenuDay, dietaryProfile);
-      if (todayGuide) {
-        return {
-          date: todayMenuDay.date,
-          weekday: todayMenuDay.weekday,
-          isTonightMode: true,
-          guide: todayGuide,
-        };
-      }
-    }
-    if (currentDay) {
-      const dayGuide = resolveDayHomeGuide(currentDay, dietaryProfile);
-      if (dayGuide) {
-        return {
-          date: currentDay.date,
-          weekday: currentDay.weekday,
-          isTonightMode:
-            isPeekingToday || currentDay.date === resolution.todayDate,
-          guide: dayGuide,
-        };
-      }
-    }
-    return null;
-  })();
+    },
+  );
 
   return (
     <div className={styles.page}>
@@ -716,7 +646,6 @@ function PublicMenuView() {
 
           <HomeAdviceBar
             target={homeAdviceTarget}
-            loading={awaitingTonightPreload}
             open={adviceDialogOpen}
             onOpenChange={setAdviceDialogOpen}
           />

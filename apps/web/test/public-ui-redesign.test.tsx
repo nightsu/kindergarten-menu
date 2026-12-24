@@ -10,7 +10,10 @@ import {
   type TargetResolution,
   type WeekSummary,
 } from '@kabu-menu/shared';
-import { reconcileWeeksCacheWithBootstrap } from '../src/App.js';
+import {
+  reconcileWeeksCacheWithBootstrap,
+  resolveSelectedDayHomeAdviceTarget,
+} from '../src/App.js';
 import { BentoMealGrid } from '../src/components/BentoMealGrid.js';
 import { BrickCard } from '../src/components/BrickCard.js';
 import { CalendarHeaderCard } from '../src/components/CalendarHeaderCard.js';
@@ -410,6 +413,43 @@ describe('Public H5 UI redesign & Admin HomeAdvice controls', () => {
       />,
     );
     expect(loadingHtml).toContain('正在同步今日在园食谱与回家搭配建议');
+  });
+
+  it('resolves HomeAdviceBar target strictly from the selected day rather than overriding tomorrow with today', () => {
+    const emptyProfile = {
+      likedKeywords: [],
+      allergyKeywords: [],
+      dislikeKeywords: [],
+    };
+
+    // Selecting Friday (2026-12-18) while today is Thursday (2026-12-17) shows Friday's advice in non-tonight mode
+    const tomorrowTarget = resolveSelectedDayHomeAdviceTarget(
+      SAMPLE_DAY,
+      '2026-12-17',
+      emptyProfile,
+    );
+    expect(tomorrowTarget).not.toBeNull();
+    expect(tomorrowTarget?.date).toBe('2026-12-18');
+    expect(tomorrowTarget?.weekday).toBe(5);
+    expect(tomorrowTarget?.isTonightMode).toBe(false);
+    expect(tomorrowTarget?.guide.headline).toBe(
+      '宜补清蒸鱼虾与绿叶菜 · 晚餐少吃猪肉重油',
+    );
+
+    // Selecting today (2026-12-18) enables tonight mode ("今晚回家吃啥")
+    const todayTarget = resolveSelectedDayHomeAdviceTarget(
+      SAMPLE_DAY,
+      '2026-12-18',
+      emptyProfile,
+    );
+    expect(todayTarget).not.toBeNull();
+    expect(todayTarget?.date).toBe('2026-12-18');
+    expect(todayTarget?.isTonightMode).toBe(true);
+
+    // Null currentDay returns null
+    expect(
+      resolveSelectedDayHomeAdviceTarget(null, '2026-12-18', emptyProfile),
+    ).toBeNull();
   });
 
   it('parses ?advice=1 in readUrlSelection and strips it cleanly without disturbing week/day/hash', () => {
